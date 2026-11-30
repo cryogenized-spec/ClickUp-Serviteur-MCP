@@ -79,7 +79,7 @@ describe("Create coloured ClickUp Space Tag", () => {
     expect(result).toMatchObject({
       source: "clickup-api-v2",
       space_id: "777",
-      tag: args,
+      tag: { name: "WORKSHOP COMPLETE", tag_bg: "#22A06B", tag_fg: "#FFFFFF" },
       created: true,
       verified_by_readback: true,
     });
