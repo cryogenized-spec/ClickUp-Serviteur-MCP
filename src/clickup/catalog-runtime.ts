@@ -3323,8 +3323,7 @@ export async function runCatalogOperation(
       const findMatching = (rows: Json[]) =>
         rows.find(
           (item) =>
-            typeof item["name"] === "string" &&
-            item["name"].toLowerCase() === name.toLowerCase(),
+            typeof item["name"] === "string" && item["name"].toLowerCase() === name.toLowerCase(),
         );
       const matchesColors = (item: Json) =>
         (tagFg === undefined || String(item["tag_fg"]).toUpperCase() === tagFg) &&
