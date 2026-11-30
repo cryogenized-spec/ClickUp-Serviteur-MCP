@@ -417,6 +417,14 @@ async function inWorkspace(grant: ReadGrant, f: typeof fetch, spaceId: unknown):
  * tag endpoint; ClickUp itself decides whether the user can manage its tags.
  * Do not accept its synthetic "Shared with me" node as a real Space.
  */
+function nativeTagSpaceAccepted(space: Json, sid: string): boolean {
+  return (
+    String(space["id"]) === sid &&
+    space["access"] !== false &&
+    space["name"] !== "Shared with me"
+  );
+}
+
 async function spaceForTags(grant: ReadGrant, f: typeof fetch, spaceId: unknown): Promise<void> {
   if (grant.resourceScope !== "workspace")
     throw new ReadFailure("CLICKUP_WORKSPACE_SCOPE_REQUIRED");
@@ -424,11 +432,7 @@ async function spaceForTags(grant: ReadGrant, f: typeof fetch, spaceId: unknown)
   const available = await spaces(grant, f);
   if (available.some((s) => String(s["id"]) === sid)) return;
   const native = await send(grant, f, "GET", v2("space/" + sid));
-  if (
-    String(native["id"]) !== sid ||
-    native["access"] === false ||
-    native["name"] === "Shared with me"
-  )
+  if (!nativeTagSpaceAccepted(native, sid))
     throw new ReadFailure("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
 }
 
@@ -3357,7 +3361,8 @@ export async function runCatalogOperation(
         | "not_readable"
         | "not_found"
         | "unavailable"
-        | "inconsistent_response" = "not_attempted";
+        | "inconsistent_response"
+        | "not_eligible" = "not_attempted";
       // A direct GET is a bounded, native OAuth read, not authorization to
       // create tags. Only probe a parent ID from our configured List when
       // Workspace-scoped sharing independently confirms the List.
@@ -3365,7 +3370,11 @@ export async function runCatalogOperation(
         try {
           const result = await call("GET", v2("space/" + parentSpaceId));
           nativeSpaceProbe =
-            String(result["id"]) === parentSpaceId ? "readable" : "inconsistent_response";
+            String(result["id"]) !== parentSpaceId
+              ? "inconsistent_response"
+              : nativeTagSpaceAccepted(result, parentSpaceId)
+                ? "readable"
+                : "not_eligible";
         } catch (error) {
           if (error instanceof ReadFailure && error.code === "CLICKUP_UPSTREAM_DENIED")
             nativeSpaceProbe = "not_readable";
@@ -3376,10 +3385,10 @@ export async function runCatalogOperation(
       }
       const reason = visible
         ? "LIST_PARENT_SPACE_IS_WORKSPACE_VISIBLE"
-        : parentIsSharedPlaceholder
-          ? "SHARED_WITH_ME_IS_NOT_VERIFIED_SPACE_ACCESS"
-          : nativeSpaceProbe === "readable"
-            ? "NATIVE_SPACE_READABLE_BUT_NOT_WORKSPACE_LISTED"
+        : nativeSpaceProbe === "readable"
+          ? "NATIVE_SPACE_READABLE_BUT_NOT_WORKSPACE_LISTED"
+          : parentIsSharedPlaceholder
+            ? "SHARED_WITH_ME_IS_NOT_VERIFIED_SPACE_ACCESS"
             : "PARENT_SPACE_ACCESS_NOT_PROVEN";
       return {
         source: "clickup-api-v2",
@@ -3392,10 +3401,11 @@ export async function runCatalogOperation(
         list_parent_is_shared_placeholder: parentIsSharedPlaceholder,
         parent_space_in_workspace_listing: visible,
         native_space_read_probe: nativeSpaceProbe,
-        tag_creation_space_preflight: visible ? "satisfied" : "not_satisfied",
+        tag_creation_space_preflight:
+          visible || nativeSpaceProbe === "readable" ? "satisfied" : "not_satisfied",
         reason,
-        // A successful direct GET does not prove write permission. The
-        // existing create-tag tool still fails closed on unlisted Spaces.
+        // The local preflight may pass on an unlisted real Space; only a native
+        // tag endpoint request can establish whether tag management is permitted.
         clickup_tag_write_permission_tested: false,
       };
     }
