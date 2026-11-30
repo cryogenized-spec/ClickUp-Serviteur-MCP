@@ -3302,8 +3302,7 @@ export async function runCatalogOperation(
       // A new tag is a Space-wide resource, never a List-only operation.
       const name = txt(a["tag_name"], 100);
       const hasControl = [...name].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
-      if (name !== name.trim() || hasControl)
-        throw new ReadFailure("CLICKUP_INVALID_ARGUMENT");
+      if (name !== name.trim() || hasControl) throw new ReadFailure("CLICKUP_INVALID_ARGUMENT");
       const color = (value: unknown): string | undefined => {
         if (value === undefined) return undefined;
         if (typeof value !== "string" || !/^#[0-9A-Fa-f]{6}$/.test(value))
