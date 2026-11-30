@@ -350,6 +350,9 @@ const F = {
   ),
   self_dm: flag("For explicit staging self-DM only: user_ids must be absent or empty."),
   tag: str("Existing ClickUp tag name (exact match).", 100),
+  tag_name: str("New Space tag name; preserve exact spelling, no leading/trailing whitespace.", 100),
+  tag_fg: str("Optional tag foreground colour, #RRGGBB (e.g. #FFFFFF).", 7),
+  tag_bg: str("Optional tag background colour, #RRGGBB (e.g. #22A06B).", 7),
   tag_names: arrayOf("One or more existing tag names.", str("Exact tag name.", 100), 20),
   task_type: str("Exact custom task type identifier; discover types before filtering.", 80),
   task_name: str("New task title, no status changes implied.", 180),
@@ -1012,6 +1015,18 @@ export const CLICKUP_MODEL_TOOL_CATALOG: readonly ModelToolDefinition[] = [
     "List the exact available repair tags for our approved Space.",
     ["space_id"],
     ["max_results"],
+  ),
+
+  // SPACE TAG CREATION
+  tool(
+    "clickup_create_space_tag",
+    "Create Coloured Space Tag",
+    "tags",
+    "write",
+    "Create a task tag in an OAuth-authorized Workspace Space using ClickUp v2, with optional #RRGGBB foreground/background. Reuse an identical existing tag; refuse colour conflicts. Requires Workspace scope and verifies creation by a fresh tag-list read. Never retry an uncertain write.",
+    "Create a green WORKSHOP COMPLETE tag in an authorized ClickUp Space.",
+    ["space_id", "tag_name"],
+    ["tag_fg", "tag_bg"],
   ),
 
   // TAGS (2)
