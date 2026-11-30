@@ -28,6 +28,8 @@ function fakeApi(
     omitReadback?: boolean;
     postedNameOverride?: string;
     noAccessibleSpaces?: boolean;
+    nativeSpaceStatus?: number;
+    nativeSpace?: { id: string; name?: string; access?: boolean };
   } = {},
 ) {
   const tags = [...(options.existing ?? [])];
@@ -41,6 +43,15 @@ function fakeApi(
       requests.push({ method, path: url.pathname, body });
       if (url.pathname === "/api/v2/team/555/space" && method === "GET")
         return Response.json({ spaces: options.noAccessibleSpaces ? [] : [{ id: "777" }] });
+      if (method === "GET" && url.pathname === "/api/v2/space/888")
+        return Response.json({ error: "forbidden" }, { status: 403 });
+      if (method === "GET" && url.pathname === "/api/v2/space/90120550022")
+        return Response.json({ id: "90120550022", name: "Shared with me", access: false });
+      if (method === "GET" && url.pathname === "/api/v2/space/777") {
+        if (options.nativeSpaceStatus)
+          return Response.json({ error: "not allowed" }, { status: options.nativeSpaceStatus });
+        return Response.json(options.nativeSpace ?? { id: "777", name: "Real Space", access: true });
+      }
       if (url.pathname === "/api/v2/space/777/tag") {
         if (method === "GET") {
           if (created && options.omitReadback) return Response.json({ tags: [] });
@@ -169,7 +180,75 @@ describe("Create coloured ClickUp Space Tag", () => {
         api.fetcher as typeof fetch,
       ),
     ).rejects.toThrow("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
-    expect(api.requests.map((r) => r.path)).toEqual(["/api/v2/team/555/space"]);
+    expect(api.requests.map((r) => r.path)).toEqual([
+      "/api/v2/team/555/space",
+      "/api/v2/space/90120550022",
+    ]);
+  });
+
+  it("creates a tag in a natively readable Space even if the discovery listing omits it", async () => {
+    const api = fakeApi({ noAccessibleSpaces: true });
+    const result = await runCatalogOperation(
+      "clickup_create_space_tag",
+      args,
+      grant(),
+      api.fetcher as typeof fetch,
+    );
+    expect(result).toMatchObject({
+      created: true,
+      verified_by_readback: true,
+      tag: { name: "WORKSHOP COMPLETE" },
+    });
+    expect(api.requests.map((r) => r.method + " " + r.path)).toEqual([
+      "GET /api/v2/team/555/space",
+      "GET /api/v2/space/777",
+      "GET /api/v2/space/777/tag",
+      "POST /api/v2/space/777/tag",
+      "GET /api/v2/space/777/tag",
+    ]);
+  });
+
+  it("does not treat direct native read permission as tag-create permission", async () => {
+    const api = fakeApi({ noAccessibleSpaces: true, denyCreate: true });
+    await expect(
+      runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch),
+    ).rejects.toThrow("CLICKUP_UPSTREAM_DENIED");
+    expect(api.requests.filter((r) => r.method === "POST")).toHaveLength(1);
+  });
+
+  it("denies native Space read failure before any tag operations", async () => {
+    const api = fakeApi({ noAccessibleSpaces: true, nativeSpaceStatus: 403 });
+    await expect(
+      runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch),
+    ).rejects.toThrow("CLICKUP_UPSTREAM_DENIED");
+    expect(api.requests.map((r) => r.path)).toEqual([
+      "/api/v2/team/555/space",
+      "/api/v2/space/777",
+    ]);
+  });
+
+  it("rejects a different ID returned by a native Space read", async () => {
+    const api = fakeApi({ noAccessibleSpaces: true, nativeSpace: { id: "888", name: "Other" } });
+    await expect(
+      runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch),
+    ).rejects.toThrow("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
+    expect(api.requests.some((r) => r.method === "POST")).toBe(false);
+  });
+
+  it("reads tags through the same native OAuth Space fallback without creating them", async () => {
+    const api = fakeApi({ noAccessibleSpaces: true });
+    const result = await runCatalogOperation(
+      "clickup_get_space_tags",
+      { space_id: "777", max_results: 10 },
+      grant(),
+      api.fetcher as typeof fetch,
+    );
+    expect(result).toMatchObject({ space_id: "777", tags: [], tags_in_response: 0 });
+    expect(api.requests.map((r) => r.method + " " + r.path)).toEqual([
+      "GET /api/v2/team/555/space",
+      "GET /api/v2/space/777",
+      "GET /api/v2/space/777/tag",
+    ]);
   });
 
   it("requires both native API colour fields before any network request", async () => {
@@ -213,7 +292,7 @@ describe("Create coloured ClickUp Space Tag", () => {
         grant(),
         api.fetcher as typeof fetch,
       ),
-    ).rejects.toThrow("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
+    ).rejects.toThrow("CLICKUP_UPSTREAM_DENIED");
     expect(api.requests.some((r) => r.method === "POST")).toBe(false);
   });
 
