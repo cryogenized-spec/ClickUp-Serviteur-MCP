@@ -1008,6 +1008,17 @@ export const CLICKUP_MODEL_TOOL_CATALOG: readonly ModelToolDefinition[] = [
     ["text", "assignee_id", "resolved"],
   ),
 
+  // AUTHORITATIVE, READ-ONLY SPACE ACCESS DIAGNOSIS (configured List only)
+  tool(
+    "clickup_diagnose_space_tag_access",
+    "Diagnose Space Tag Access",
+    "tags",
+    "read",
+    "Diagnose whether the OAuth user can manage Space tags for the configured shared List without writing. Compare the Workspace Spaces listing, the configured List's reported parent, native shared-List proof and a read-only direct Space probe. Never grant Space access or infer write permission from List sharing.",
+    "Explain why green WORKSHOP COMPLETE Space tag creation is unavailable for my shared workshop List.",
+    [],
+  ),
+
   // EXISTING SPACE TAG DISCOVERY
   tool(
     "clickup_get_space_tags",
