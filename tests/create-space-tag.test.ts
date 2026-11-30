@@ -21,36 +21,40 @@ interface Tag {
   tag_fg?: string;
   tag_bg?: string;
 }
-function fakeApi(options: {
-  existing?: Tag[];
-  denyCreate?: boolean;
-  omitReadback?: boolean;
-} = {}) {
+function fakeApi(
+  options: {
+    existing?: Tag[];
+    denyCreate?: boolean;
+    omitReadback?: boolean;
+  } = {},
+) {
   const tags = [...(options.existing ?? [])];
   const requests: Array<{ method: string; path: string; body: unknown }> = [];
   let created = false;
-  const fetcher = vi.fn(async (request: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    const url = new URL(String(request));
-    const method = init?.method ?? "GET";
-    const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
-    requests.push({ method, path: url.pathname, body });
-    if (url.pathname === "/api/v2/team/555/space" && method === "GET")
-      return Response.json({ spaces: [{ id: "777" }] });
-    if (url.pathname === "/api/v2/space/777/tag") {
-      if (method === "GET") {
-        if (created && options.omitReadback) return Response.json({ tags: [] });
-        return Response.json({ tags });
+  const fetcher = vi.fn(
+    async (request: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const url = new URL(String(request));
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
+      requests.push({ method, path: url.pathname, body });
+      if (url.pathname === "/api/v2/team/555/space" && method === "GET")
+        return Response.json({ spaces: [{ id: "777" }] });
+      if (url.pathname === "/api/v2/space/777/tag") {
+        if (method === "GET") {
+          if (created && options.omitReadback) return Response.json({ tags: [] });
+          return Response.json({ tags });
+        }
+        if (method === "POST") {
+          if (options.denyCreate) return Response.json({}, { status: 403 });
+          const t = (body as { tag: Tag }).tag;
+          tags.push(t);
+          created = true;
+          return Response.json({});
+        }
       }
-      if (method === "POST") {
-        if (options.denyCreate) return Response.json({}, { status: 403 });
-        const t = (body as { tag: Tag }).tag;
-        tags.push(t);
-        created = true;
-        return Response.json({});
-      }
-    }
-    throw Error("Unexpected API request " + method + " " + url.pathname);
-  });
+      throw Error("Unexpected API request " + method + " " + url.pathname);
+    },
+  );
   return { fetcher, requests, tags };
 }
 const args = {
@@ -62,12 +66,17 @@ const args = {
 
 describe("Create coloured ClickUp Space Tag", () => {
   it("advertises a scoped additive write with exact declarative fields", () => {
-    const matches = CLICKUP_MODEL_TOOL_CATALOG.filter((tool) => tool.name === "clickup_create_space_tag");
+    const matches = CLICKUP_MODEL_TOOL_CATALOG.filter(
+      (tool) => tool.name === "clickup_create_space_tag",
+    );
     expect(matches).toHaveLength(1);
     expect(matches[0]?.effect).toBe("write");
     expect(matches[0]?.inputSchema.required).toEqual(["space_id", "tag_name"]);
     expect(Object.keys(matches[0]!.inputSchema.properties)).toEqual([
-      "space_id", "tag_name", "tag_fg", "tag_bg",
+      "space_id",
+      "tag_name",
+      "tag_fg",
+      "tag_bg",
     ]);
     expect(COMPANY_SAFE_WRITE_OPERATIONS.has("clickup_create_space_tag")).toBe(true);
     expect(OPERATIONAL_CATALOG_NAMES).toContain("clickup_create_space_tag");
@@ -75,7 +84,12 @@ describe("Create coloured ClickUp Space Tag", () => {
 
   it("creates the exact green tag in the approved Space and confirms it with GET", async () => {
     const api = fakeApi();
-    const result = await runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch);
+    const result = await runCatalogOperation(
+      "clickup_create_space_tag",
+      args,
+      grant(),
+      api.fetcher as typeof fetch,
+    );
     expect(result).toMatchObject({
       source: "clickup-api-v2",
       space_id: "777",
@@ -95,30 +109,56 @@ describe("Create coloured ClickUp Space Tag", () => {
   });
 
   it("is idempotent on an existing matching tag without issuing another POST", async () => {
-    const api = fakeApi({ existing: [{ name: "WORKSHOP COMPLETE", tag_fg: "#FFFFFF", tag_bg: "#22A06B" }] });
-    const result = await runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch);
-    expect(result).toMatchObject({ created: false, already_exists: true, verified_by_readback: true });
+    const api = fakeApi({
+      existing: [{ name: "WORKSHOP COMPLETE", tag_fg: "#FFFFFF", tag_bg: "#22A06B" }],
+    });
+    const result = await runCatalogOperation(
+      "clickup_create_space_tag",
+      args,
+      grant(),
+      api.fetcher as typeof fetch,
+    );
+    expect(result).toMatchObject({
+      created: false,
+      already_exists: true,
+      verified_by_readback: true,
+    });
     expect(api.requests.every((r) => r.method === "GET")).toBe(true);
   });
 
   it("refuses a duplicate tag with a conflicting colour", async () => {
-    const api = fakeApi({ existing: [{ name: "WORKSHOP COMPLETE", tag_fg: "#FFFFFF", tag_bg: "#B91C1C" }] });
-    await expect(runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch))
-      .rejects.toThrow("CLICKUP_TAG_ALREADY_EXISTS");
+    const api = fakeApi({
+      existing: [{ name: "WORKSHOP COMPLETE", tag_fg: "#FFFFFF", tag_bg: "#B91C1C" }],
+    });
+    await expect(
+      runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch),
+    ).rejects.toThrow("CLICKUP_TAG_ALREADY_EXISTS");
     expect(api.requests.every((r) => r.method === "GET")).toBe(true);
   });
 
   it("denies List-only grants before any upstream API calls", async () => {
     const api = fakeApi();
-    await expect(runCatalogOperation("clickup_create_space_tag", args, grant("list"), api.fetcher as typeof fetch))
-      .rejects.toThrow("CLICKUP_WORKSPACE_SCOPE_REQUIRED");
+    await expect(
+      runCatalogOperation(
+        "clickup_create_space_tag",
+        args,
+        grant("list"),
+        api.fetcher as typeof fetch,
+      ),
+    ).rejects.toThrow("CLICKUP_WORKSPACE_SCOPE_REQUIRED");
     expect(api.requests).toHaveLength(0);
   });
 
   it("denies a Space outside the OAuth-approved Workspace without posting", async () => {
     const api = fakeApi();
-    await expect(runCatalogOperation("clickup_create_space_tag", { ...args, space_id: "888" }, grant(), api.fetcher as typeof fetch))
-      .rejects.toThrow("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
+    await expect(
+      runCatalogOperation(
+        "clickup_create_space_tag",
+        { ...args, space_id: "888" },
+        grant(),
+        api.fetcher as typeof fetch,
+      ),
+    ).rejects.toThrow("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
     expect(api.requests.some((r) => r.method === "POST")).toBe(false);
   });
 
@@ -129,23 +169,31 @@ describe("Create coloured ClickUp Space Tag", () => {
       { ...args, tag_fg: "#FFF" },
       { ...args, tag_name: " " },
     ]) {
-      await expect(runCatalogOperation("clickup_create_space_tag", invalid, grant(), api.fetcher as typeof fetch))
-        .rejects.toThrow("CLICKUP_INVALID_ARGUMENT");
+      await expect(
+        runCatalogOperation(
+          "clickup_create_space_tag",
+          invalid,
+          grant(),
+          api.fetcher as typeof fetch,
+        ),
+      ).rejects.toThrow("CLICKUP_INVALID_ARGUMENT");
     }
     expect(api.requests.some((r) => r.method === "POST")).toBe(false);
   });
 
   it("preserves definitive upstream authorization failures without writing again", async () => {
     const api = fakeApi({ denyCreate: true });
-    await expect(runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch))
-      .rejects.toThrow("CLICKUP_UPSTREAM_DENIED");
+    await expect(
+      runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch),
+    ).rejects.toThrow("CLICKUP_UPSTREAM_DENIED");
     expect(api.requests.filter((r) => r.method === "POST")).toHaveLength(1);
   });
 
   it("does not claim success or retry if post-write verification fails", async () => {
     const api = fakeApi({ omitReadback: true });
-    await expect(runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch))
-      .rejects.toThrow("CLICKUP_WRITE_OUTCOME_UNKNOWN");
+    await expect(
+      runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch),
+    ).rejects.toThrow("CLICKUP_WRITE_OUTCOME_UNKNOWN");
     expect(api.requests.filter((r) => r.method === "POST")).toHaveLength(1);
   });
 });
