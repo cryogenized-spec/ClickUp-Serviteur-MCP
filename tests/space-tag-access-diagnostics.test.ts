@@ -16,14 +16,16 @@ const grant = (scope: "workspace" | "list" = "workspace"): ReadGrant => ({
   },
 });
 
-function fakeApi(options: {
-  spaces?: Array<{ id: string }>;
-  parent?: { id: string; name: string; access: boolean };
-  shared?: boolean;
-  probeStatus?: number;
-  probeId?: string;
-  listId?: string;
-} = {}) {
+function fakeApi(
+  options: {
+    spaces?: Array<{ id: string }>;
+    parent?: { id: string; name: string; access: boolean };
+    shared?: boolean;
+    probeStatus?: number;
+    probeId?: string;
+    listId?: string;
+  } = {},
+) {
   const calls: string[] = [];
   const fetcher = vi.fn(
     async (request: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -53,10 +55,7 @@ function fakeApi(options: {
   return { fetcher, calls };
 }
 
-const diagnose = (
-  api: ReturnType<typeof fakeApi>,
-  scope: "workspace" | "list" = "workspace",
-) =>
+const diagnose = (api: ReturnType<typeof fakeApi>, scope: "workspace" | "list" = "workspace") =>
   runCatalogOperation(
     "clickup_diagnose_space_tag_access",
     {},
@@ -150,10 +149,7 @@ describe("Shared-List Space access diagnostics", () => {
   it("denies a mismatched configured List before probing its Space", async () => {
     const api = fakeApi({ listId: "88888" });
     await expect(diagnose(api)).rejects.toThrow("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
-    expect(api.calls).toEqual([
-      "GET /api/v2/team/555/space",
-      "GET /api/v2/list/12345",
-    ]);
+    expect(api.calls).toEqual(["GET /api/v2/team/555/space", "GET /api/v2/list/12345"]);
   });
 
   it("does not accept a mismatched native Space response as proof of access", async () => {
