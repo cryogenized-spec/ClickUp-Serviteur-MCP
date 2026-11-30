@@ -419,9 +419,7 @@ async function inWorkspace(grant: ReadGrant, f: typeof fetch, spaceId: unknown):
  */
 function nativeTagSpaceAccepted(space: Json, sid: string): boolean {
   return (
-    String(space["id"]) === sid &&
-    space["access"] !== false &&
-    space["name"] !== "Shared with me"
+    String(space["id"]) === sid && space["access"] !== false && space["name"] !== "Shared with me"
   );
 }
 
