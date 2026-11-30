@@ -63,6 +63,8 @@ function fakeApi(options: Options = {}) {
       return reply({ members: options.listMembers ?? [{ id: 708, username: "Sample member" }] });
     if (u.pathname === "/api/v2/task/abc123/member")
       return reply({ members: options.taskMembers ?? [{ id: 707, username: "Task member" }] });
+    if (u.pathname === "/api/v2/space/888" && method === "GET")
+      return Response.json({ error: "not authorized" }, { status: 403 });
     if (u.pathname === "/api/v2/space/777/tag")
       return reply({ tags: options.spaceTags ?? [{ name: "supplier", tag_fg: "#000000" }] });
     if (u.pathname === "/api/v2/list/12345/comment") {
@@ -310,7 +312,8 @@ describe("ClickUp v2 small discovery utilities (typed, scoped, read only)", () =
     const api = fakeApi();
     await expect(
       run("clickup_get_space_tags", { space_id: "888" }, grant("workspace"), api),
-    ).rejects.toThrow("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
+    ).rejects.toThrow("CLICKUP_UPSTREAM_DENIED");
+    expect(api.calls.some((c) => c.path === "/api/v2/space/888")).toBe(true);
     expect(api.calls.some((c) => c.path.includes("/tag"))).toBe(false);
   });
 
