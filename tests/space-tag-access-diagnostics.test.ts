@@ -23,6 +23,8 @@ function fakeApi(
     shared?: boolean;
     probeStatus?: number;
     probeId?: string;
+    probeName?: string;
+    probeAccess?: boolean;
     listId?: string;
   } = {},
 ) {
@@ -47,8 +49,14 @@ function fakeApi(
       if (url.pathname === "/api/v2/space/90120550022") {
         if (options.probeStatus)
           return Response.json({ error: "not available" }, { status: options.probeStatus });
-        return Response.json({ id: options.probeId ?? "90120550022" });
+        return Response.json({
+          id: options.probeId ?? "90120550022",
+          ...(options.probeName === undefined ? {} : { name: options.probeName }),
+          ...(options.probeAccess === undefined ? {} : { access: options.probeAccess }),
+        });
       }
+      if (url.pathname === "/api/v2/space/90120550022/tag")
+        return Response.json({ tags: [] });
       throw Error("Unexpected path " + url.pathname);
     },
   );
@@ -129,15 +137,63 @@ describe("Shared-List Space access diagnostics", () => {
     expect(api.calls.every((call) => call.startsWith("GET "))).toBe(true);
   });
 
-  it("never equates a successful native Space GET with authorization to write tags", async () => {
+  it("aligns native Space access with tag discovery without claiming write authorization", async () => {
     const api = fakeApi();
     const result = await diagnose(api);
     expect(result).toMatchObject({
       native_space_read_probe: "readable",
-      tag_creation_space_preflight: "not_satisfied",
+      tag_creation_space_preflight: "satisfied",
+      reason: "NATIVE_SPACE_READABLE_BUT_NOT_WORKSPACE_LISTED",
       clickup_tag_write_permission_tested: false,
     });
     expect(api.calls.every((call) => call.startsWith("GET "))).toBe(true);
+  });
+
+  it("marks a real unlisted parent Space eligible using the same native check as tag retrieval", async () => {
+    const api = fakeApi({
+      parent: { id: "90120550022", name: "Workshop", access: true },
+      probeName: "Workshop",
+      probeAccess: true,
+    });
+    const diagnostic = await diagnose(api);
+    expect(diagnostic).toMatchObject({
+      shared_list_verified: true,
+      parent_space_in_workspace_listing: false,
+      native_space_read_probe: "readable",
+      tag_creation_space_preflight: "satisfied",
+      reason: "NATIVE_SPACE_READABLE_BUT_NOT_WORKSPACE_LISTED",
+      clickup_tag_write_permission_tested: false,
+    });
+    const tags = await runCatalogOperation(
+      "clickup_get_space_tags",
+      { space_id: "90120550022" },
+      grant(),
+      api.fetcher as typeof fetch,
+    );
+    expect(tags).toMatchObject({ space_id: "90120550022", tags: [] });
+    expect(api.calls.every((call) => call.startsWith("GET "))).toBe(true);
+  });
+
+  it.each([
+    ["explicit denied access", { probeAccess: false }],
+    ["a synthetic Shared with me response", { probeName: "Shared with me" }],
+  ])("never claims eligibility for %s", async (_label, options) => {
+    const api = fakeApi(options);
+    const diagnostic = await diagnose(api);
+    expect(diagnostic).toMatchObject({
+      native_space_read_probe: "not_eligible",
+      tag_creation_space_preflight: "not_satisfied",
+      clickup_tag_write_permission_tested: false,
+    });
+    await expect(
+      runCatalogOperation(
+        "clickup_get_space_tags",
+        { space_id: "90120550022" },
+        grant(),
+        api.fetcher as typeof fetch,
+      ),
+    ).rejects.toThrow("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
+    expect(api.calls.some((call) => call.includes("/tag"))).toBe(false);
   });
 
   it("does not probe any parent of a List not verified in the Workspace shared hierarchy", async () => {
