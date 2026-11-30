@@ -3311,7 +3311,7 @@ export async function runCatalogOperation(
       const rawId = parent?.["id"];
       const parentSpaceId =
         (typeof rawId === "string" || typeof rawId === "number") &&
-        /^[1-9]\\d{0,17}$/.test(String(rawId))
+        /^[1-9]\d{0,17}$/.test(String(rawId))
           ? String(rawId)
           : null;
       const visible =
