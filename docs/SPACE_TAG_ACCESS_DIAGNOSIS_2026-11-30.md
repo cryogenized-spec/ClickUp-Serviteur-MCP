@@ -27,7 +27,7 @@ For the existing Get Space Tags and Create Coloured Space Tag operations, when t
 
 Other Space operations retain their existing behavior. No alternative token, model-provided credentials, invented Space ID, arbitrary upstream path, artificial rate limit or extra approval rule is introduced.
 
-The read-only diagnostic separately reports Workspace discovery, configured List sharing, and native parent read outcomes. A successful Space read is never represented as proof of native tag-write permission. This may fix legitimate tag access for real Spaces omitted from discovery, but the current shared List's synthetic parent remains unverified; a real Space ID or sharing adjustment may still be necessary.
+The read-only diagnostic separately reports Workspace discovery, configured List sharing, and native parent read outcomes. Its `tag_creation_space_preflight` uses the **same native Space acceptance predicate** as the tag operations: an exact matching native Space ID, no explicit `access:false`, and no synthetic `Shared with me` name. If that succeeds for an unlisted real Space, `tag_creation_space_preflight` is `satisfied` even though the Space discovery listing was empty; `clickup_tag_write_permission_tested` remains `false` because only ClickUp's actual tag endpoint can establish permission to create tags. A native response indicating denied access or a synthetic Space cannot satisfy the preflight. This may fix legitimate tag access for real Spaces omitted from discovery, but the current shared List's synthetic parent remains unverified; a real Space ID or sharing adjustment may still be necessary.
 
 ## Validation
 
