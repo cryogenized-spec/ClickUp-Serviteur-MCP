@@ -3322,15 +3322,14 @@ export async function runCatalogOperation(
       const sharedLists = obj(hierarchy["shared"])?.["lists"];
       if (!Array.isArray(sharedLists) || sharedLists.length > 500)
         throw new ReadFailure("CLICKUP_BAD_RESPONSE");
-      const sharedListVerified = sharedLists.some((entry) => String(obj(entry)?.["id"]) === g.listId);
+      const sharedListVerified = sharedLists.some(
+        (entry) => String(obj(entry)?.["id"]) === g.listId,
+      );
       const parentIsSharedPlaceholder =
         parent?.["access"] === false || parent?.["name"] === "Shared with me";
       let nativeSpaceProbe:
-        | "not_attempted"
-        | "readable"
-        | "not_readable"
-        | "unavailable"
-        | "inconsistent_response" = "not_attempted";
+        "not_attempted" | "readable" | "not_readable" | "unavailable" | "inconsistent_response" =
+        "not_attempted";
       // A direct GET is a bounded, native OAuth read, not authorization to
       // create tags. Only probe a parent ID from our configured List when
       // Workspace-scoped sharing independently confirms the List.
