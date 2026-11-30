@@ -26,6 +26,8 @@ function fakeApi(
     existing?: Tag[];
     denyCreate?: boolean;
     omitReadback?: boolean;
+    postedNameOverride?: string;
+    noAccessibleSpaces?: boolean;
   } = {},
 ) {
   const tags = [...(options.existing ?? [])];
@@ -38,7 +40,7 @@ function fakeApi(
       const body = typeof init?.body === "string" ? JSON.parse(init.body) : null;
       requests.push({ method, path: url.pathname, body });
       if (url.pathname === "/api/v2/team/555/space" && method === "GET")
-        return Response.json({ spaces: [{ id: "777" }] });
+        return Response.json({ spaces: options.noAccessibleSpaces ? [] : [{ id: "777" }] });
       if (url.pathname === "/api/v2/space/777/tag") {
         if (method === "GET") {
           if (created && options.omitReadback) return Response.json({ tags: [] });
@@ -47,7 +49,10 @@ function fakeApi(
         if (method === "POST") {
           if (options.denyCreate) return Response.json({}, { status: 403 });
           const t = (body as { tag: Tag }).tag;
-          tags.push(t);
+          // Match the documented nested Create Space Tag API contract.
+          if (!t.name || !t.tag_fg || !t.tag_bg)
+            return Response.json({ error: "missing colours" }, { status: 400 });
+          tags.push({ ...t, name: options.postedNameOverride ?? t.name });
           created = true;
           return Response.json({});
         }
@@ -71,7 +76,7 @@ describe("Create coloured ClickUp Space Tag", () => {
     );
     expect(matches).toHaveLength(1);
     expect(matches[0]?.effect).toBe("write");
-    expect(matches[0]?.inputSchema.required).toEqual(["space_id", "tag_name"]);
+    expect(matches[0]?.inputSchema.required).toEqual(["space_id", "tag_name", "tag_fg", "tag_bg"]);
     expect(Object.keys(matches[0]!.inputSchema.properties)).toEqual([
       "space_id",
       "tag_name",
@@ -134,6 +139,46 @@ describe("Create coloured ClickUp Space Tag", () => {
       runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch),
     ).rejects.toThrow("CLICKUP_TAG_ALREADY_EXISTS");
     expect(api.requests.every((r) => r.method === "GET")).toBe(true);
+  });
+
+  it("does not accept case-only tag-name collisions as a successful reuse", async () => {
+    const api = fakeApi({
+      existing: [{ name: "workshop complete", tag_fg: "#FFFFFF", tag_bg: "#22A06B" }],
+    });
+    await expect(
+      runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch),
+    ).rejects.toThrow("CLICKUP_TAG_ALREADY_EXISTS");
+    expect(api.requests.filter((r) => r.method === "POST")).toHaveLength(0);
+  });
+
+  it("does not verify a tag with the wrong case after an accepted POST", async () => {
+    const api = fakeApi({ postedNameOverride: "workshop complete" });
+    await expect(
+      runCatalogOperation("clickup_create_space_tag", args, grant(), api.fetcher as typeof fetch),
+    ).rejects.toThrow("CLICKUP_WRITE_OUTCOME_UNKNOWN");
+    expect(api.requests.filter((r) => r.method === "POST")).toHaveLength(1);
+  });
+
+  it("denies a shared-List virtual Space when the Workspace has no accessible Spaces", async () => {
+    const api = fakeApi({ noAccessibleSpaces: true });
+    await expect(
+      runCatalogOperation("clickup_create_space_tag", { ...args, space_id: "90120550022" }, grant(), api.fetcher as typeof fetch),
+    ).rejects.toThrow("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
+    expect(api.requests.map((r) => r.path)).toEqual(["/api/v2/team/555/space"]);
+  });
+
+  it("requires both native API colour fields before any network request", async () => {
+    const api = fakeApi();
+    for (const input of [
+      { space_id: args.space_id, tag_name: args.tag_name },
+      { space_id: args.space_id, tag_name: args.tag_name, tag_fg: args.tag_fg },
+      { space_id: args.space_id, tag_name: args.tag_name, tag_bg: args.tag_bg },
+    ]) {
+      await expect(
+        runCatalogOperation("clickup_create_space_tag", input, grant(), api.fetcher as typeof fetch),
+      ).rejects.toThrow("CLICKUP_INVALID_ARGUMENT");
+    }
+    expect(api.requests).toHaveLength(0);
   });
 
   it("denies List-only grants before any upstream API calls", async () => {
