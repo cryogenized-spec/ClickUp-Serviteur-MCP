@@ -55,8 +55,7 @@ function fakeApi(
           ...(options.probeAccess === undefined ? {} : { access: options.probeAccess }),
         });
       }
-      if (url.pathname === "/api/v2/space/90120550022/tag")
-        return Response.json({ tags: [] });
+      if (url.pathname === "/api/v2/space/90120550022/tag") return Response.json({ tags: [] });
       throw Error("Unexpected path " + url.pathname);
     },
   );
