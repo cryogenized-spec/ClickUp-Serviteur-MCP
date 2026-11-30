@@ -3301,7 +3301,8 @@ export async function runCatalogOperation(
     case "clickup_create_space_tag": {
       // A new tag is a Space-wide resource, never a List-only operation.
       const name = txt(a["tag_name"], 100);
-      if (name !== name.trim() || /[\x00-\x1f\x7f]/.test(name))
+      const hasControl = [...name].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+      if (name !== name.trim() || hasControl)
         throw new ReadFailure("CLICKUP_INVALID_ARGUMENT");
       const color = (value: unknown): string | undefined => {
         if (value === undefined) return undefined;
