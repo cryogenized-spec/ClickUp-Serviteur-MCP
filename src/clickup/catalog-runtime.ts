@@ -418,7 +418,8 @@ async function inWorkspace(grant: ReadGrant, f: typeof fetch, spaceId: unknown):
  * Do not accept its synthetic "Shared with me" node as a real Space.
  */
 async function spaceForTags(grant: ReadGrant, f: typeof fetch, spaceId: unknown): Promise<void> {
-  if (grant.resourceScope !== "workspace") throw new ReadFailure("CLICKUP_WORKSPACE_SCOPE_REQUIRED");
+  if (grant.resourceScope !== "workspace")
+    throw new ReadFailure("CLICKUP_WORKSPACE_SCOPE_REQUIRED");
   const sid = id(spaceId);
   const available = await spaces(grant, f);
   if (available.some((s) => String(s["id"]) === sid)) return;
