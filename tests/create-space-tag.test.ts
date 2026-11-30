@@ -162,7 +162,12 @@ describe("Create coloured ClickUp Space Tag", () => {
   it("denies a shared-List virtual Space when the Workspace has no accessible Spaces", async () => {
     const api = fakeApi({ noAccessibleSpaces: true });
     await expect(
-      runCatalogOperation("clickup_create_space_tag", { ...args, space_id: "90120550022" }, grant(), api.fetcher as typeof fetch),
+      runCatalogOperation(
+        "clickup_create_space_tag",
+        { ...args, space_id: "90120550022" },
+        grant(),
+        api.fetcher as typeof fetch,
+      ),
     ).rejects.toThrow("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
     expect(api.requests.map((r) => r.path)).toEqual(["/api/v2/team/555/space"]);
   });
@@ -175,7 +180,12 @@ describe("Create coloured ClickUp Space Tag", () => {
       { space_id: args.space_id, tag_name: args.tag_name, tag_bg: args.tag_bg },
     ]) {
       await expect(
-        runCatalogOperation("clickup_create_space_tag", input, grant(), api.fetcher as typeof fetch),
+        runCatalogOperation(
+          "clickup_create_space_tag",
+          input,
+          grant(),
+          api.fetcher as typeof fetch,
+        ),
       ).rejects.toThrow("CLICKUP_INVALID_ARGUMENT");
     }
     expect(api.requests).toHaveLength(0);
