@@ -1,3 +1,17 @@
+# 30 November 2026 — Shared-List Space access diagnosis (PR pending review)
+
+**Scope:** Investigate why tag creation is inaccessible despite successful company deployment of source PR #181; add only a read-only Workspace-scoped diagnostic for the server-configured shared List. The new `clickup_diagnose_space_tag_access()` performs native GETs to compare the Workspace's visible Spaces, configured List's parent, directly shared List membership, and (when independently shared) a direct parent Space read. Exact design/risks: [Space-tag access diagnosis](SPACE_TAG_ACCESS_DIAGNOSIS_2026-11-30.md).
+
+**Verified live before implementation:** OAuth connected with Workspace read/write scope; `GET /team/9005168750/space` reports `spaces:[]`; shared hierarchy confirms configured List `901202442802`; List's parent is synthetic `Shared with me`, Space `90120550022` with `access:false`; current Space actions fail local `CLICKUP_SCOPE_OR_SCHEMA_REJECTED` before any upstream native Space API call. Existing source feature PR #181 merged as `bea3c635d11bc3e1b542a56f4e172923e0d35069` and company workflow [46375194497](https://github.com/cryogenized-spec/ClickUp-Serviteur-MCP/actions/runs/46375194497) succeeded; live tag creation is in catalogue. The remaining failure predates this new diagnostic.
+
+**Acceptance and exclusion:** Diagnose and distinguish native read denial from our existing Workspace-scoped tag-creation preflight. Preserve exact authenticated user's OAuth privileges, real ClickUp Workspace boundary and existing writes. No arbitrary rate limit, extra approval, new database, tag creation, task changes, role emulation, authentication bypass, production deployment or claim that a synthetic Space is real.
+
+**Verification status:** Branch `fix/space-tag-shared-list-diagnostics-20261130`; CI and Codex review pending at the time of this checkpoint. Synthetic regressions added for native readable/denied parent, shared-hierarchy proof, List-only denial and false authority positives. **Do not merge/deploy until strict CI, CodeQL and exact-head review are green.**
+
+**Next action:** Resolve CI findings; submit the focused PR and obtain reviewed exact-SHA evidence; once authorized and deployed, call the read-only diagnostic to determine the remaining external permission failure.
+
+---
+
 # 30 November 2026 — Coloured Space Tag creation (PR #181, source candidate)
 
 Owner requested immediate addition of tag creation to the existing unified Serviteur MCP, then use of a green **WORKSHOP COMPLETE** tag on an already technically completed repair. The [feature PR #181](https://github.com/cryogenized-spec/ClickUp-Serviteur-MCP/pull/181) adds a guarded `clickup_create_space_tag` action based on ClickUp's official Space-tag v2 API. Existing `clickup_add_tag_to_task` is kept separate. The tag denotes **technician work completed**, not invoiced, released, collected, or administratively closed.
