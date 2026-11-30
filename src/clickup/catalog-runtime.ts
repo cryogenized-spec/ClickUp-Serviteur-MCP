@@ -408,6 +408,29 @@ async function inWorkspace(grant: ReadGrant, f: typeof fetch, spaceId: unknown):
   if (!allowed.some((s) => String(s["id"]) === String(spaceId)))
     throw new ReadFailure("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
 }
+/**
+ * A Workspace-scoped grant is issued only after the individual's ClickUp OAuth
+ * credential has been proven exclusive to the one approved Workspace.
+ * This is the upstream authority for tag operations. The Workspace Spaces
+ * listing is useful discovery but may omit Spaces reached by direct sharing.
+ * A successful native GET with a matching ID is sufficient to try the native
+ * tag endpoint; ClickUp itself decides whether the user can manage its tags.
+ * Do not accept its synthetic "Shared with me" node as a real Space.
+ */
+async function spaceForTags(grant: ReadGrant, f: typeof fetch, spaceId: unknown): Promise<void> {
+  if (grant.resourceScope !== "workspace") throw new ReadFailure("CLICKUP_WORKSPACE_SCOPE_REQUIRED");
+  const sid = id(spaceId);
+  const available = await spaces(grant, f);
+  if (available.some((s) => String(s["id"]) === sid)) return;
+  const native = await send(grant, f, "GET", v2("space/" + sid));
+  if (
+    String(native["id"]) !== sid ||
+    native["access"] === false ||
+    native["name"] === "Shared with me"
+  )
+    throw new ReadFailure("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
+}
+
 async function listInWorkspace(grant: ReadGrant, f: typeof fetch, listId: unknown): Promise<Json> {
   // The individual ClickUp token may access additional Lists. That does NOT expand
   // this MCP's explicitly configured home-List grant.
@@ -3391,7 +3414,7 @@ export async function runCatalogOperation(
       if (tagFg === undefined || tagBg === undefined)
         throw new ReadFailure("CLICKUP_INVALID_ARGUMENT");
       const spaceId = val(a, "space_id");
-      await inWorkspace(g, f, spaceId);
+      await spaceForTags(g, f, spaceId);
       const tagPath = v2("space/" + spaceId + "/tag");
       const fetchTags = async () => {
         const result = await call("GET", tagPath);
@@ -3451,7 +3474,7 @@ export async function runCatalogOperation(
       };
     }
     case "clickup_get_space_tags": {
-      await inWorkspace(g, f, a["space_id"]);
+      await spaceForTags(g, f, a["space_id"]);
       const result = await call("GET", v2("space/" + val(a, "space_id") + "/tag"));
       if (!Array.isArray(result["tags"]) || result["tags"].some((tag: unknown) => !obj(tag)))
         throw new ReadFailure("CLICKUP_BAD_RESPONSE");
