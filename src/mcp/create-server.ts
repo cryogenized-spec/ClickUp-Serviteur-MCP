@@ -426,6 +426,7 @@ export function createServer(deps?: ReadDependencies): McpServer {
       "clickup_create_bulk_tasks",
       "clickup_create_task_comment",
       "clickup_add_tag_to_task",
+      "clickup_create_space_tag",
       "clickup_add_task_link",
       "clickup_add_dependency",
       "clickup_add_task_to_list",
