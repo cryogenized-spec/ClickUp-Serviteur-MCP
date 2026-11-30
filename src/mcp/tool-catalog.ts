@@ -350,7 +350,10 @@ const F = {
   ),
   self_dm: flag("For explicit staging self-DM only: user_ids must be absent or empty."),
   tag: str("Existing ClickUp tag name (exact match).", 100),
-  tag_name: str("New Space tag name; preserve exact spelling, no leading/trailing whitespace.", 100),
+  tag_name: str(
+    "New Space tag name; preserve exact spelling, no leading/trailing whitespace.",
+    100,
+  ),
   tag_fg: str("Optional tag foreground colour, #RRGGBB (e.g. #FFFFFF).", 7),
   tag_bg: str("Optional tag background colour, #RRGGBB (e.g. #22A06B).", 7),
   tag_names: arrayOf("One or more existing tag names.", str("Exact tag name.", 100), 20),
