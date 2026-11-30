@@ -1300,6 +1300,7 @@ export const OPERATIONAL_CATALOG_NAMES: readonly string[] = [
   "clickup_get_task_members",
   "clickup_get_list_comments",
   "clickup_get_space_tags",
+  "clickup_create_space_tag",
   "clickup_get_my_attention_items",
   "clickup_filter_tasks",
   "clickup_get_my_tasks",
@@ -1440,6 +1441,7 @@ const WORKSPACE_SCOPE_OPERATIONS = new Set([
   "clickup_get_workspace_goals",
   "clickup_get_goal_details",
   "clickup_get_space_tags",
+  "clickup_create_space_tag",
   "clickup_get_workspace_hierarchy",
   "clickup_get_custom_task_types",
   "clickup_get_task_templates",
@@ -3294,6 +3296,81 @@ export async function runCatalogOperation(
           members.length > N ||
           hasClippedNestedArray(members.slice(0, N)) ||
           hasClippedText(members.slice(0, N)),
+      };
+    }
+    case "clickup_create_space_tag": {
+      // A new tag is a Space-wide resource, never a List-only operation.
+      const name = txt(a["tag_name"], 100);
+      const hasControl = [...name].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127);
+      if (name !== name.trim() || hasControl) throw new ReadFailure("CLICKUP_INVALID_ARGUMENT");
+      const color = (value: unknown): string | undefined => {
+        if (value === undefined) return undefined;
+        if (typeof value !== "string" || !/^#[0-9A-Fa-f]{6}$/.test(value))
+          throw new ReadFailure("CLICKUP_INVALID_ARGUMENT");
+        return value.toUpperCase();
+      };
+      const tagFg = color(a["tag_fg"]);
+      const tagBg = color(a["tag_bg"]);
+      if (tagFg === undefined || tagBg === undefined)
+        throw new ReadFailure("CLICKUP_INVALID_ARGUMENT");
+      const spaceId = val(a, "space_id");
+      await inWorkspace(g, f, spaceId);
+      const tagPath = v2("space/" + spaceId + "/tag");
+      const fetchTags = async () => {
+        const result = await call("GET", tagPath);
+        if (!Array.isArray(result["tags"]) || result["tags"].some((item) => !obj(item)))
+          throw new ReadFailure("CLICKUP_BAD_RESPONSE");
+        return result["tags"] as Json[];
+      };
+      const findMatching = (rows: Json[]) =>
+        rows.find(
+          (item) =>
+            typeof item["name"] === "string" && item["name"].toLowerCase() === name.toLowerCase(),
+        );
+      const matchesColors = (item: Json) =>
+        (tagFg === undefined || String(item["tag_fg"]).toUpperCase() === tagFg) &&
+        (tagBg === undefined || String(item["tag_bg"]).toUpperCase() === tagBg);
+      const existing = findMatching(await fetchTags());
+      if (existing) {
+        if (existing["name"] !== name || !matchesColors(existing))
+          throw new ReadFailure("CLICKUP_TAG_ALREADY_EXISTS");
+        return {
+          source: "clickup-api-v2",
+          space_id: spaceId,
+          tag: clip(existing),
+          created: false,
+          already_exists: true,
+          verified_by_readback: true,
+        };
+      }
+      // The API's creation response may be an empty 200/204; a fresh GET
+      // is authoritative. Do not retry after a possible committed POST.
+      await call(
+        "POST",
+        tagPath,
+        {
+          tag: {
+            name,
+            ...(tagFg === undefined ? {} : { tag_fg: tagFg }),
+            ...(tagBg === undefined ? {} : { tag_bg: tagBg }),
+          },
+        },
+        "empty-write-ack",
+      );
+      let created: Json | undefined;
+      try {
+        created = (await fetchTags()).find((tag) => tag["name"] === name);
+      } catch {
+        throw new ReadFailure("CLICKUP_WRITE_OUTCOME_UNKNOWN");
+      }
+      if (!created || !matchesColors(created))
+        throw new ReadFailure("CLICKUP_WRITE_OUTCOME_UNKNOWN");
+      return {
+        source: "clickup-api-v2",
+        space_id: spaceId,
+        tag: clip(created),
+        created: true,
+        verified_by_readback: true,
       };
     }
     case "clickup_get_space_tags": {

@@ -274,6 +274,7 @@ export const COMPANY_SAFE_WRITE_OPERATIONS: ReadonlySet<string> = new Set([
   "clickup_create_checklist_item",
   "clickup_update_checklist_item",
   "clickup_add_tag_to_task",
+  "clickup_create_space_tag",
   "clickup_add_task_link",
   "clickup_add_dependency",
   "clickup_start_time_tracking",
