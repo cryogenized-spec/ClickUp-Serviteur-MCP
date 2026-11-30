@@ -1,3 +1,17 @@
+# 30 November 2026 — Coloured Space Tag creation (PR #181, source candidate)
+
+Owner requested immediate addition of tag creation to the existing unified Serviteur MCP, then use of a green **WORKSHOP COMPLETE** tag on an already technically completed repair. The [feature PR #181](https://github.com/cryogenized-spec/ClickUp-Serviteur-MCP/pull/181) adds a guarded `clickup_create_space_tag` action based on ClickUp's official Space-tag v2 API. Existing `clickup_add_tag_to_task` is kept separate. The tag denotes **technician work completed**, not invoiced, released, collected, or administratively closed.
+
+**Scope:** model tool contract, company non-destructive write classification, Workspace-only Space authorization, strict name/colour validation, duplicate avoidance, native POST followed by fresh GET verification and synthetic tests of denial/uncertain writes. See [dated design and acceptance scope](COLOURED_SPACE_TAGS_2026-11-30.md). No OAuth bypass, arbitrary API method or path, task status change, task closure, automatic tagging, or live ClickUp write.
+
+**Verification status:** A first exact-head CI failed on a repository branding policy in new documentation; corrected. A second CI failed on Prettier; corrections committed. A third CI reached ESLint and reported disallowed control-regex syntax; corrected in source. The **final candidate's** CI/CodeQL and specialist review remain pending. Do not treat the feature as deployed.
+
+**Production target limitation:** the authenticated company Workspace hierarchy returned `spaces:[]` while repair tasks are visible in a pseudo `Shared with me` location. A true authorized ClickUp Space must be verified before tag creation. This implementation deliberately does not bypass this native/connector authorization boundary or claim JB10550 has been tagged.
+
+**Next action:** Verify Strict CI and CodeQL at final SHA, obtain exact-head review, follow owner-controlled merge and protected manual company deployment, refresh MCP client action discovery, then verify a real creatable Space before separately creating/applying the green tag to approved JB10550.
+
+---
+
 # 26 November 2026 — Opportunistic read-through index reconciliation (draft PR #172)
 
 The owner directed continuation of the persistent ClickUp task intelligence work without a parallel application or database product. A separately reviewable [draft PR #172](https://github.com/cryogenized-spec/ClickUp-Serviteur-MCP/pull/172) extends the existing actor/Workspace SQLite task index and optional Durable Object sync developed in prerequisite draft [PR #170](https://github.com/cryogenized-spec/ClickUp-Serviteur-MCP/pull/170) and [PR #171](https://github.com/cryogenized-spec/ClickUp-Serviteur-MCP/pull/171).
