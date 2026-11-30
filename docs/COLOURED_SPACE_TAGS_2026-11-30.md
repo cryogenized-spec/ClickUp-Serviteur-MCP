@@ -16,7 +16,7 @@ First intended tag: **WORKSHOP COMPLETE**, white text on green background (`tag_
 ## Acceptance tests and limits
 - Synthetic contract tests cover catalogue registration, exact POST payload, authorised Space preflight, List-only rejection, wrong Space rejection, invalid colours, duplicate handling, upstream denial, and post-write readback uncertainty.
 - Required quality and security checks: strict CI on the exact PR SHA and relevant code review before production deployment.
-- **Known integration caveat:** the NeonSales job cards currently appear in a shared-list hierarchy with a virtual `Shared with me` Space. The existing Space-discovery authorization may not recognise that virtual Space as a creatable ClickUp Space. Do not bypass ancestry checks or guess another Space. Identify the actual native Space and verify create/apply rights before attempting production tag creation.
+- **Known integration caveat:** the company job cards currently appear in a shared-list hierarchy with a virtual `Shared with me` Space. The existing Space-discovery authorization may not recognise that virtual Space as a creatable ClickUp Space. Do not bypass ancestry checks or guess another Space. Identify the actual native Space and verify create/apply rights before attempting production tag creation.
 - No live ClickUp writes, task closure, automatic tagging, permissions expansion, or deployment are included in the source-change PR itself.
 
 Official API: https://developer.clickup.com/reference/createspacetag
