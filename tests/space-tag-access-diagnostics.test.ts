@@ -118,6 +118,17 @@ describe("Shared-List Space access diagnostics", () => {
     ]);
   });
 
+  it("reports a missing native Space separately from a permission denial", async () => {
+    const api = fakeApi({ probeStatus: 404 });
+    const result = await diagnose(api);
+    expect(result).toMatchObject({
+      native_space_read_probe: "not_found",
+      tag_creation_space_preflight: "not_satisfied",
+      clickup_tag_write_permission_tested: false,
+    });
+    expect(api.calls.every((call) => call.startsWith("GET "))).toBe(true);
+  });
+
   it("never equates a successful native Space GET with authorization to write tags", async () => {
     const api = fakeApi();
     const result = await diagnose(api);
