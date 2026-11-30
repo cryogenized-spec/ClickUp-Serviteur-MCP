@@ -408,6 +408,32 @@ async function inWorkspace(grant: ReadGrant, f: typeof fetch, spaceId: unknown):
   if (!allowed.some((s) => String(s["id"]) === String(spaceId)))
     throw new ReadFailure("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
 }
+/**
+ * A Workspace-scoped grant is issued only after the individual's ClickUp OAuth
+ * credential has been proven exclusive to the one approved Workspace.
+ * This is the upstream authority for tag operations. The Workspace Spaces
+ * listing is useful discovery but may omit Spaces reached by direct sharing.
+ * A successful native GET with a matching ID is sufficient to try the native
+ * tag endpoint; ClickUp itself decides whether the user can manage its tags.
+ * Do not accept its synthetic "Shared with me" node as a real Space.
+ */
+function nativeTagSpaceAccepted(space: Json, sid: string): boolean {
+  return (
+    String(space["id"]) === sid && space["access"] !== false && space["name"] !== "Shared with me"
+  );
+}
+
+async function spaceForTags(grant: ReadGrant, f: typeof fetch, spaceId: unknown): Promise<void> {
+  if (grant.resourceScope !== "workspace")
+    throw new ReadFailure("CLICKUP_WORKSPACE_SCOPE_REQUIRED");
+  const sid = id(spaceId);
+  const available = await spaces(grant, f);
+  if (available.some((s) => String(s["id"]) === sid)) return;
+  const native = await send(grant, f, "GET", v2("space/" + sid));
+  if (!nativeTagSpaceAccepted(native, sid))
+    throw new ReadFailure("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
+}
+
 async function listInWorkspace(grant: ReadGrant, f: typeof fetch, listId: unknown): Promise<Json> {
   // The individual ClickUp token may access additional Lists. That does NOT expand
   // this MCP's explicitly configured home-List grant.
@@ -1300,6 +1326,7 @@ export const OPERATIONAL_CATALOG_NAMES: readonly string[] = [
   "clickup_get_task_members",
   "clickup_get_list_comments",
   "clickup_get_space_tags",
+  "clickup_diagnose_space_tag_access",
   "clickup_create_space_tag",
   "clickup_get_my_attention_items",
   "clickup_filter_tasks",
@@ -1441,6 +1468,7 @@ const WORKSPACE_SCOPE_OPERATIONS = new Set([
   "clickup_get_workspace_goals",
   "clickup_get_goal_details",
   "clickup_get_space_tags",
+  "clickup_diagnose_space_tag_access",
   "clickup_create_space_tag",
   "clickup_get_workspace_hierarchy",
   "clickup_get_custom_task_types",
@@ -3298,6 +3326,87 @@ export async function runCatalogOperation(
           hasClippedText(members.slice(0, N)),
       };
     }
+    case "clickup_diagnose_space_tag_access": {
+      // This is diagnostic ONLY. The shared-List fallback never grants
+      // Space-level read/write authorization for any other operation.
+      const listedSpaces = await spaces(g, f);
+      const homeList = await call("GET", v2("list/" + id(g.listId)));
+      if (String(homeList["id"]) !== g.listId)
+        throw new ReadFailure("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
+      const parent = obj(homeList["space"]);
+      const rawId = parent?.["id"];
+      const parentSpaceId =
+        (typeof rawId === "string" || typeof rawId === "number") &&
+        /^[1-9]\d{0,17}$/.test(String(rawId))
+          ? String(rawId)
+          : null;
+      const visible =
+        parentSpaceId !== null && listedSpaces.some((sp) => String(sp["id"]) === parentSpaceId);
+      // The shared hierarchy is Workspace-bound and proves access to our
+      // configured List, not to its private parent Space.
+      const hierarchy = await call("GET", v2("team/" + W + "/shared"));
+      const sharedLists = obj(hierarchy["shared"])?.["lists"];
+      if (!Array.isArray(sharedLists) || sharedLists.length > 500)
+        throw new ReadFailure("CLICKUP_BAD_RESPONSE");
+      const sharedListVerified = sharedLists.some(
+        (entry) => String(obj(entry)?.["id"]) === g.listId,
+      );
+      const parentIsSharedPlaceholder =
+        parent?.["access"] === false || parent?.["name"] === "Shared with me";
+      let nativeSpaceProbe:
+        | "not_attempted"
+        | "readable"
+        | "not_readable"
+        | "not_found"
+        | "unavailable"
+        | "inconsistent_response"
+        | "not_eligible" = "not_attempted";
+      // A direct GET is a bounded, native OAuth read, not authorization to
+      // create tags. Only probe a parent ID from our configured List when
+      // Workspace-scoped sharing independently confirms the List.
+      if (!visible && sharedListVerified && parentSpaceId !== null) {
+        try {
+          const result = await call("GET", v2("space/" + parentSpaceId));
+          nativeSpaceProbe =
+            String(result["id"]) !== parentSpaceId
+              ? "inconsistent_response"
+              : nativeTagSpaceAccepted(result, parentSpaceId)
+                ? "readable"
+                : "not_eligible";
+        } catch (error) {
+          if (error instanceof ReadFailure && error.code === "CLICKUP_UPSTREAM_DENIED")
+            nativeSpaceProbe = "not_readable";
+          else if (error instanceof ReadFailure && error.code === "CLICKUP_UPSTREAM_UNAVAILABLE")
+            nativeSpaceProbe = error.diagnostic?.http_status === 404 ? "not_found" : "unavailable";
+          else throw error;
+        }
+      }
+      const reason = visible
+        ? "LIST_PARENT_SPACE_IS_WORKSPACE_VISIBLE"
+        : nativeSpaceProbe === "readable"
+          ? "NATIVE_SPACE_READABLE_BUT_NOT_WORKSPACE_LISTED"
+          : parentIsSharedPlaceholder
+            ? "SHARED_WITH_ME_IS_NOT_VERIFIED_SPACE_ACCESS"
+            : "PARENT_SPACE_ACCESS_NOT_PROVEN";
+      return {
+        source: "clickup-api-v2",
+        workspace_id: g.workspaceId,
+        list_id: g.listId,
+        workspace_visible_space_count: listedSpaces.length,
+        shared_list_verified: sharedListVerified,
+        list_parent_space_id: parentSpaceId,
+        list_parent_space_access: parent?.["access"] === true,
+        list_parent_is_shared_placeholder: parentIsSharedPlaceholder,
+        parent_space_in_workspace_listing: visible,
+        native_space_read_probe: nativeSpaceProbe,
+        tag_creation_space_preflight:
+          visible || nativeSpaceProbe === "readable" ? "satisfied" : "not_satisfied",
+        reason,
+        // The local preflight may pass on an unlisted real Space; only a native
+        // tag endpoint request can establish whether tag management is permitted.
+        clickup_tag_write_permission_tested: false,
+      };
+    }
     case "clickup_create_space_tag": {
       // A new tag is a Space-wide resource, never a List-only operation.
       const name = txt(a["tag_name"], 100);
@@ -3314,7 +3423,7 @@ export async function runCatalogOperation(
       if (tagFg === undefined || tagBg === undefined)
         throw new ReadFailure("CLICKUP_INVALID_ARGUMENT");
       const spaceId = val(a, "space_id");
-      await inWorkspace(g, f, spaceId);
+      await spaceForTags(g, f, spaceId);
       const tagPath = v2("space/" + spaceId + "/tag");
       const fetchTags = async () => {
         const result = await call("GET", tagPath);
@@ -3374,7 +3483,7 @@ export async function runCatalogOperation(
       };
     }
     case "clickup_get_space_tags": {
-      await inWorkspace(g, f, a["space_id"]);
+      await spaceForTags(g, f, a["space_id"]);
       const result = await call("GET", v2("space/" + val(a, "space_id") + "/tag"));
       if (!Array.isArray(result["tags"]) || result["tags"].some((tag: unknown) => !obj(tag)))
         throw new ReadFailure("CLICKUP_BAD_RESPONSE");
