@@ -3311,6 +3311,8 @@ export async function runCatalogOperation(
       };
       const tagFg = color(a["tag_fg"]);
       const tagBg = color(a["tag_bg"]);
+      if (tagFg === undefined || tagBg === undefined)
+        throw new ReadFailure("CLICKUP_INVALID_ARGUMENT");
       const spaceId = val(a, "space_id");
       await inWorkspace(g, f, spaceId);
       const tagPath = v2("space/" + spaceId + "/tag");
@@ -3330,7 +3332,8 @@ export async function runCatalogOperation(
         (tagBg === undefined || String(item["tag_bg"]).toUpperCase() === tagBg);
       const existing = findMatching(await fetchTags());
       if (existing) {
-        if (!matchesColors(existing)) throw new ReadFailure("CLICKUP_TAG_ALREADY_EXISTS");
+        if (existing["name"] !== name || !matchesColors(existing))
+          throw new ReadFailure("CLICKUP_TAG_ALREADY_EXISTS");
         return {
           source: "clickup-api-v2",
           space_id: spaceId,
@@ -3356,7 +3359,7 @@ export async function runCatalogOperation(
       );
       let created: Json | undefined;
       try {
-        created = findMatching(await fetchTags());
+        created = (await fetchTags()).find((tag) => tag["name"] === name);
       } catch {
         throw new ReadFailure("CLICKUP_WRITE_OUTCOME_UNKNOWN");
       }
