@@ -50,7 +50,9 @@ function fakeApi(
       if (method === "GET" && url.pathname === "/api/v2/space/777") {
         if (options.nativeSpaceStatus)
           return Response.json({ error: "not allowed" }, { status: options.nativeSpaceStatus });
-        return Response.json(options.nativeSpace ?? { id: "777", name: "Real Space", access: true });
+        return Response.json(
+          options.nativeSpace ?? { id: "777", name: "Real Space", access: true },
+        );
       }
       if (url.pathname === "/api/v2/space/777/tag") {
         if (method === "GET") {
