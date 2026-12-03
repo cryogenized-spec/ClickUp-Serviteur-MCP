@@ -171,7 +171,7 @@ export async function getMyAttentionItems(
   args: Json,
   grant: ReadGrant,
   read: (apiV2Path: string) => Promise<Json>,
-  verifyList: (listId: string) => Promise<void>,
+  verifyList: (listId: string, taskId?: string) => Promise<"list" | "task">,
 ): Promise<Json> {
   const me = identifier(grant.clickupUserId);
   if (!/^[1-9]\d{0,17}$/.test(me)) throw new ReadFailure("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
@@ -207,6 +207,7 @@ export async function getMyAttentionItems(
     comment_tasks_inspected: 0,
     comments_inspected: 0,
     comment_pages_inspected: 0,
+    inaccessible_comment_tasks: 0,
     more_assigned_task_pages: false,
     more_activity_task_pages: false,
     additional_comment_pages_possible: false,
@@ -218,6 +219,7 @@ export async function getMyAttentionItems(
     clickup_inbox_state_available: false,
   };
   let interrupted: string | null = null;
+  let inaccessibleComments = false;
   let assignedFetched = false;
   let activityFetched = false;
   const fetchTasks = async (page: number, assigned: boolean): Promise<Json[]> => {
@@ -300,14 +302,34 @@ export async function getMyAttentionItems(
     .slice(0, commentTaskCount);
   for (const task of interrupted ? [] : tasksToInspect) {
     const listId = String(record(task["list"])?.["id"]);
-    if (!inspectedLists.has(listId)) {
-      // This is a permission preflight, never a model-supplied authorization.
-      // Scope errors must fail closed; only real upstream 429 may return partial.
-      const checked = await tryRead(() => verifyList(listId));
-      if (checked === null) break;
-      inspectedLists.add(listId);
-    }
     const taskId = identifier(task["id"]);
+    if (!inspectedLists.has(listId)) {
+      // A denied parent List can contain an individually shared task.
+      // Only a proven List grant may be cached for other tasks in that List.
+      let authorization: "list" | "task" | null;
+      try {
+        authorization = await tryRead(() => verifyList(listId, taskId));
+      } catch (error) {
+        // Do not disclose comments from a task whose parent or exact task
+        // cannot be authorized. Preserve the task-only briefing and honestly
+        // report incomplete comment discovery instead of failing the whole read.
+        const inaccessible =
+          grant.resourceScope === "workspace" &&
+          error instanceof ReadFailure &&
+          (error.code === "CLICKUP_SCOPE_OR_SCHEMA_REJECTED" ||
+            (error.code === "CLICKUP_UPSTREAM_DENIED" &&
+              (error.diagnostic?.http_status === 401 ||
+                error.diagnostic?.http_status === 403) &&
+              (error.diagnostic?.authorization_target === "list" ||
+                error.diagnostic?.authorization_target === "task")));
+        if (!inaccessible) throw error;
+        coverage.inaccessible_comment_tasks++;
+        inaccessibleComments = true;
+        continue;
+      }
+      if (authorization === null) break; // Genuine 429: resumable partial result.
+      if (authorization === "list") inspectedLists.add(listId);
+    }
     const response = await tryRead(() => read("task/" + taskId + "/comment"));
     if (response === null) break;
     if (
@@ -370,10 +392,15 @@ export async function getMyAttentionItems(
       assignedFetched && coverage.more_assigned_task_pages ? assignedPage + 1 : null,
     next_activity_page:
       activityFetched && coverage.more_activity_task_pages ? activityPage + 1 : null,
-    partial: interrupted !== null,
-    ...(interrupted ? { interrupted_reason: interrupted } : {}),
+    partial: interrupted !== null || inaccessibleComments,
+    ...(interrupted
+      ? { interrupted_reason: interrupted }
+      : inaccessibleComments
+        ? { interrupted_reason: "comment_sources_inaccessible" }
+        : {}),
     incomplete:
       interrupted !== null ||
+      inaccessibleComments ||
       moreResults ||
       coverage.more_assigned_task_pages ||
       coverage.more_activity_task_pages ||
