@@ -318,8 +318,7 @@ export async function getMyAttentionItems(
           error instanceof ReadFailure &&
           (error.code === "CLICKUP_SCOPE_OR_SCHEMA_REJECTED" ||
             (error.code === "CLICKUP_UPSTREAM_DENIED" &&
-              (error.diagnostic?.http_status === 401 ||
-                error.diagnostic?.http_status === 403) &&
+              (error.diagnostic?.http_status === 401 || error.diagnostic?.http_status === 403) &&
               (error.diagnostic?.authorization_target === "list" ||
                 error.diagnostic?.authorization_target === "task")));
         if (!inaccessible) throw error;
