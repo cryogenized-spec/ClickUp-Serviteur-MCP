@@ -3567,12 +3567,43 @@ export async function runCatalogOperation(
       };
     }
     case "clickup_get_my_attention_items": {
+      // A task can be shared with this OAuth user without making its parent
+      // private List readable. Cache only the *denial*, never its authority.
+      const deniedAttentionLists = new Set<string>();
       const report = await getMyAttentionItems(
         a,
         g,
         (path) => call("GET", v2(path)),
-        async (listId) => {
-          await listInWorkspace(g, f, listId);
+        async (listId, taskId) => {
+          if (!deniedAttentionLists.has(listId)) {
+            try {
+              await listInWorkspace(g, f, listId);
+              return "list" as const;
+            } catch (error) {
+              if (
+                taskId === undefined ||
+                g.resourceScope !== "workspace" ||
+                !(error instanceof ReadFailure) ||
+                error.code !== "CLICKUP_UPSTREAM_DENIED" ||
+                (error.diagnostic?.http_status !== 401 && error.diagnostic?.http_status !== 403) ||
+                error.diagnostic?.authorization_target !== "list"
+              )
+                throw error;
+              deniedAttentionLists.add(listId);
+            }
+          }
+          if (taskId === undefined) throw new ReadFailure("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
+          // Never promote this task-specific proof into a List grant.
+          const task = await send(
+            g,
+            f,
+            "GET",
+            v2("task/" + id(taskId) + "?include_markdown_description=true"),
+          );
+          if (String(task["id"]) !== taskId || String(obj(task["list"])?.["id"]) !== listId)
+            throw new ReadFailure("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
+          await verifySharedTaskWorkspace(g, f, taskId, listId);
+          return "task" as const;
         },
       );
       if (!g.webhookEvents || !workspaceScope || a["list_id"] !== undefined) return report;

@@ -1,3 +1,15 @@
+# 3 December 2026 — Workspace attention report parent-List 401 (draft PR #183)
+
+**Live evidence (read-only):** Personal ClickUp OAuth connection remains valid. Workspace-wide `clickup_get_my_attention_items` succeeds with `attention_comment_tasks:0` and `:1`, but `:2` fails with upstream 401 and `authorization_target:"list"`. The same action on the authorized company List with 10 inspected comment tasks succeeds (85 comments). This narrows the defect to comment-source parent-List verification during a Workspace-scoped report; it is not the native ClickUp Inbox.
+
+**Candidate fix:** [Draft PR #183](https://github.com/cryogenized-spec/ClickUp-Serviteur-MCP/pull/183) uses the existing individual shared-task Workspace proof after a private parent List rejects its own GET, caches only the denied List lookup, and never reuses a task proof for a different task. Unverifiable comment sources are omitted and reported via `coverage.inaccessible_comment_tasks`, `partial:true` and `incomplete:true`. Explicit List-only and requested-List access checks stay fail-closed; no ClickUp write, OAuth change, new service or production deployment.
+
+**Verification:** Four synthetic regressions added for shared task success, same-List isolation, unprovable shared task partial results and explicit private List denial. Initial strict CI failed formatting on the three changed files; exact CI-provided corrections were applied. Fresh strict CI [run 47144406917](https://github.com/cryogenized-spec/ClickUp-Serviteur-MCP/actions/runs/47144406917) and CodeQL [run 47144406962](https://github.com/cryogenized-spec/ClickUp-Serviteur-MCP/actions/runs/47144406962) were in progress when this checkpoint was written; do not claim green or deployed from this entry.
+
+**Next action:** Verify exact final PR head Strict CI and CodeQL, obtain focused review of task/Workspace authorization and denied-source handling, then follow owner-reviewed merge and separate protected deployment. Perform read-only live Workspace attention scan (2+ comment tasks), explicit List scan, and denied-source coverage checks after deployment.
+
+---
+
 # 30 November 2026 — Native OAuth Space tag access correction and shared-List diagnosis (PR #182)
 
 **Scope:** Investigate why tag creation is inaccessible despite successful company deployment of source PR #181. Remove one redundant Serviteur-only tag Space-visibility requirement: exclusive ClickUp OAuth Workspace membership is independently verified on consent, so an unlisted *real* Space can be checked via native `GET /space/{id}` before calling the existing native tag API, with exact-ID and synthetic-placeholder denials. Add a read-only Workspace-scoped `clickup_diagnose_space_tag_access()` for the configured shared List, comparing Workspace-visible Spaces, List parent, native shared-List proof and direct parent Space read. Exact design/risks: [Space-tag access diagnosis](SPACE_TAG_ACCESS_DIAGNOSIS_2026-11-30.md).

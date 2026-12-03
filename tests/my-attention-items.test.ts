@@ -67,6 +67,7 @@ function fixture(
     comments?: Record<string, unknown[]>;
     rateLimitCommentTask?: string;
     badCommentPage?: boolean;
+    privateTask?: "verified" | "unverified" | "denied";
   } = {},
 ) {
   const calls: Array<{ method: string; path: string; query: URLSearchParams }> = [];
@@ -77,7 +78,22 @@ function fixture(
     const reply = (payload: unknown) => Response.json(payload);
     if (url.pathname === "/api/v2/list/12345") return reply({ id: "12345", space: { id: "777" } });
     if (url.pathname === "/api/v2/team/555/space") return reply({ spaces: [{ id: "777" }] });
-    if (url.pathname === "/api/v2/list/99999") return reply({ id: "99999", space: { id: "888" } });
+    if (url.pathname === "/api/v2/list/99999") {
+      if (options.privateTask) return new Response(null, { status: 401 });
+      return reply({ id: "99999", space: { id: "888" } });
+    }
+    if (url.pathname === "/api/v2/task/private") {
+      if (options.privateTask === "denied") return new Response(null, { status: 403 });
+      return reply(task("private", { home: "99999", assigned: false }));
+    }
+    if (url.pathname === "/api/v2/task/private2") return new Response(null, { status: 403 });
+    if (url.pathname === "/api/v2/team/555/shared")
+      return reply({
+        shared: {
+          tasks:
+            options.privateTask === "verified" ? [{ id: "private", list: { id: "99999" } }] : [],
+        },
+      });
     if (url.pathname === "/api/v2/list/12345/task" || url.pathname === "/api/v2/team/555/task") {
       return reply({
         tasks: url.searchParams.has("assignees[]")
@@ -288,6 +304,106 @@ describe("dedicated read-only ClickUp attention aggregation", () => {
     expect(result["scope"]).toBe("workspace");
     expect(api.calls.filter((c) => c.path === "/api/v2/team/555/task")).toHaveLength(2);
     expect(api.calls.some((c) => c.path === "/api/v2/list/12345")).toBe(true);
+  });
+
+  it("verifies a shared task individually when its private parent List returns 401", async () => {
+    const api = fixture({
+      assigned: [],
+      activity: [
+        task("public", { assigned: false }),
+        task("private", { home: "99999", assigned: false }),
+      ],
+      comments: { private: [comment("shared-mention", { mentioned: true })] },
+      privateTask: "verified",
+    });
+    const result = await runCatalogOperation(
+      "clickup_get_my_attention_items",
+      { attention_comment_tasks: 2 },
+      grant("workspace"),
+      api.fetcher as typeof fetch,
+    );
+    expect(result["partial"]).toBe(false);
+    expect(result["coverage"]).toMatchObject({
+      comment_tasks_inspected: 2,
+      inaccessible_comment_tasks: 0,
+    });
+    expect(result["items"]).toEqual([
+      expect.objectContaining({
+        item_id: "comment:private:shared-mention",
+        reasons: ["individual_mention"],
+      }),
+    ]);
+    expect(api.calls.some((c) => c.path === "/api/v2/list/99999")).toBe(true);
+    expect(api.calls.some((c) => c.path === "/api/v2/task/private")).toBe(true);
+    expect(api.calls.some((c) => c.path === "/api/v2/team/555/shared")).toBe(true);
+    expect(api.calls.some((c) => c.path === "/api/v2/task/private/comment")).toBe(true);
+  });
+
+  it("does not confuse shared-task authorization with permission to read the entire List", async () => {
+    const api = fixture({
+      assigned: [],
+      activity: [
+        task("private", { home: "99999", assigned: false }),
+        task("private2", { home: "99999", assigned: false }),
+      ],
+      comments: { private: [comment("legitimate-mention", { mentioned: true })] },
+      privateTask: "verified",
+    });
+    const result = await runCatalogOperation(
+      "clickup_get_my_attention_items",
+      { attention_comment_tasks: 2 },
+      grant("workspace"),
+      api.fetcher as typeof fetch,
+    );
+    expect(result).toMatchObject({
+      partial: true,
+      incomplete: true,
+      interrupted_reason: "comment_sources_inaccessible",
+      coverage: { inaccessible_comment_tasks: 1, comment_tasks_inspected: 1 },
+    });
+    expect((result["items"] as Array<{ item_id: string }>).map((item) => item.item_id)).toEqual([
+      "comment:private:legitimate-mention",
+    ]);
+    expect(api.calls.filter((c) => c.path === "/api/v2/list/99999")).toHaveLength(1);
+    expect(api.calls.some((c) => c.path === "/api/v2/task/private2")).toBe(true);
+    expect(api.calls.some((c) => c.path === "/api/v2/task/private2/comment")).toBe(false);
+  });
+
+  it("keeps authorized task results but excludes unproven shared-task comments", async () => {
+    const api = fixture({
+      assigned: [task("mine")],
+      activity: [task("private", { home: "99999", assigned: false })],
+      comments: { private: [comment("unproven", { mentioned: true })] },
+      privateTask: "unverified",
+    });
+    const result = await runCatalogOperation(
+      "clickup_get_my_attention_items",
+      { attention_comment_tasks: 1 },
+      grant("workspace"),
+      api.fetcher as typeof fetch,
+    );
+    expect(result).toMatchObject({
+      partial: true,
+      incomplete: true,
+      coverage: { inaccessible_comment_tasks: 1, comment_tasks_inspected: 0 },
+    });
+    expect((result["items"] as Array<{ item_id: string }>).map((item) => item.item_id)).toEqual([
+      "task:mine",
+    ]);
+    expect(api.calls.some((c) => c.path === "/api/v2/task/private/comment")).toBe(false);
+  });
+
+  it("does not use a task-specific fallback to authorize an explicitly requested private List", async () => {
+    const api = fixture({ privateTask: "verified" });
+    await expect(
+      runCatalogOperation(
+        "clickup_get_my_attention_items",
+        { list_id: "99999" },
+        grant("workspace"),
+        api.fetcher as typeof fetch,
+      ),
+    ).rejects.toThrow("CLICKUP_UPSTREAM_DENIED");
+    expect(api.calls.some((c) => c.path === "/api/v2/task/private")).toBe(false);
   });
 
   it("never broadens a List-only grant when a caller asks for another List", async () => {
