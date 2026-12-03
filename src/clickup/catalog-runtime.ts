@@ -3585,8 +3585,7 @@ export async function runCatalogOperation(
                 g.resourceScope !== "workspace" ||
                 !(error instanceof ReadFailure) ||
                 error.code !== "CLICKUP_UPSTREAM_DENIED" ||
-                (error.diagnostic?.http_status !== 401 &&
-                  error.diagnostic?.http_status !== 403) ||
+                (error.diagnostic?.http_status !== 401 && error.diagnostic?.http_status !== 403) ||
                 error.diagnostic?.authorization_target !== "list"
               )
                 throw error;
@@ -3601,10 +3600,7 @@ export async function runCatalogOperation(
             "GET",
             v2("task/" + id(taskId) + "?include_markdown_description=true"),
           );
-          if (
-            String(task["id"]) !== taskId ||
-            String(obj(task["list"])?.["id"]) !== listId
-          )
+          if (String(task["id"]) !== taskId || String(obj(task["list"])?.["id"]) !== listId)
             throw new ReadFailure("CLICKUP_SCOPE_OR_SCHEMA_REJECTED");
           await verifySharedTaskWorkspace(g, f, taskId, listId);
           return "task" as const;
