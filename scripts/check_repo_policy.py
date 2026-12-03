@@ -198,22 +198,4 @@ def main() -> int:
     return 0
 
 if __name__ == "__main__":
-    # TEMPORARY, branch-only lockfile regeneration in isolated GitHub CI.
-    # The final PR will restore this policy file unchanged.
-    import subprocess
-    run = subprocess.run(
-        ["npm", "install", "--package-lock-only", "--ignore-scripts",
-         "--no-audit", "--no-fund", "--no-progress"],
-        cwd=ROOT, capture_output=True, text=True, timeout=240, check=False,
-    )
-    print("LOCK_REGEN_EXIT=" + str(run.returncode), flush=True)
-    if run.returncode != 0:
-        print("LOCK_REGEN_ERROR=" + run.stderr[-10000:], flush=True)
-        sys.exit(1)
-    regenerated = json.dumps(json.loads((ROOT / "package-lock.json").read_text()),
-                             separators=(",", ":"), ensure_ascii=True)
-    print("LOCK_JSON_BEGIN", flush=True)
-    for i in range(0, len(regenerated), 1500):
-        print("LOCKCHUNK:" + regenerated[i:i + 1500], flush=True)
-    print("LOCK_JSON_END", flush=True)
     sys.exit(main())
