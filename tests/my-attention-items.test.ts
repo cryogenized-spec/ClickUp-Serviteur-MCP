@@ -86,15 +86,12 @@ function fixture(
       if (options.privateTask === "denied") return new Response(null, { status: 403 });
       return reply(task("private", { home: "99999", assigned: false }));
     }
-    if (url.pathname === "/api/v2/task/private2")
-      return new Response(null, { status: 403 });
+    if (url.pathname === "/api/v2/task/private2") return new Response(null, { status: 403 });
     if (url.pathname === "/api/v2/team/555/shared")
       return reply({
         shared: {
           tasks:
-            options.privateTask === "verified"
-              ? [{ id: "private", list: { id: "99999" } }]
-              : [],
+            options.privateTask === "verified" ? [{ id: "private", list: { id: "99999" } }] : [],
         },
       });
     if (url.pathname === "/api/v2/list/12345/task" || url.pathname === "/api/v2/team/555/task") {
