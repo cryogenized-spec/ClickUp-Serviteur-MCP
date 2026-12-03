@@ -1,3 +1,15 @@
+# 3 December 2026 — npm transitive vulnerability remediation (draft PR #184)
+
+**Scope:** Patch the existing vulnerable development dependency tree without changing application features, Cloudflare credentials, ClickUp data, deployment workflows or security gates. [PR #184](https://github.com/cryogenized-spec/ClickUp-Serviteur-MCP/pull/184), related to issue #69.
+
+**Changes:** Add npm overrides for `cross-spawn@7.1.2`, `ws@8.23.1` and `minimatch@11.0.10`; regenerate `package-lock.json` with an isolated GitHub Actions runner. The temporary lock-regeneration hook was removed, and `scripts/check_repo_policy.py` has the **exact same Git blob SHA** as `main` (`069a83447774f3361e1c1c87f8e2c07bd4d3b054`).
+
+**Evidence:** Initial isolated GitHub run [47145955309](https://github.com/cryogenized-spec/ClickUp-Serviteur-MCP/actions/runs/47145955309) installed the regenerated lockfile, passed repository policy/format/lint/triple TypeScript/Vitest/Worker dry-run/OAuth smoke and reported **`npm audit: found 0 vulnerabilities`**. That run used the temporary regeneration hook and is not final approval evidence for the committed clean tree.
+
+**Next action:** Verify the clean exact PR head with unchanged Strict CI + CodeQL, obtain a focused review for transitive override compatibility and the lockfile diff, then follow owner-controlled merge/deployment policy. No deployment or application data modification has occurred.
+
+---
+
 # 30 November 2026 — Native OAuth Space tag access correction and shared-List diagnosis (PR #182)
 
 **Scope:** Investigate why tag creation is inaccessible despite successful company deployment of source PR #181. Remove one redundant Serviteur-only tag Space-visibility requirement: exclusive ClickUp OAuth Workspace membership is independently verified on consent, so an unlisted *real* Space can be checked via native `GET /space/{id}` before calling the existing native tag API, with exact-ID and synthetic-placeholder denials. Add a read-only Workspace-scoped `clickup_diagnose_space_tag_access()` for the configured shared List, comparing Workspace-visible Spaces, List parent, native shared-List proof and direct parent Space read. Exact design/risks: [Space-tag access diagnosis](SPACE_TAG_ACCESS_DIAGNOSIS_2026-11-30.md).
