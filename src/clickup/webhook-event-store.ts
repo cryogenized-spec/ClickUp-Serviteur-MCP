@@ -39,6 +39,10 @@ export class ClickUpWebhookEvents {
     state.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS consumer_processed (consumer TEXT NOT NULL, event_key TEXT NOT NULL, processed_at INTEGER NOT NULL, PRIMARY KEY(consumer, event_key))",
     );
+    // The delete trigger searches by event_key, not by the leading consumer column.
+    state.storage.sql.exec(
+      "CREATE INDEX IF NOT EXISTS consumer_processed_event_key ON consumer_processed(event_key)",
+    );
     state.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS hint_metadata (event_key TEXT PRIMARY KEY, metadata TEXT NOT NULL)",
     );
