@@ -258,6 +258,16 @@ describe("idempotent Durable Object webhook ingestion", () => {
     expect(db.prepare("SELECT 1 FROM hints WHERE event_key = ?").get(uuid + ":new")).toBeDefined();
   });
 
+  it("uses an event-key index for receipt cleanup, independent of consumer", () => {
+    const { db } = fixture();
+    databases.push(db);
+    const plan = db
+      .prepare("EXPLAIN QUERY PLAN DELETE FROM consumer_processed WHERE event_key = ?")
+      .all("event-example") as { detail: string }[];
+    expect(plan.some((row) => row.detail.includes("consumer_processed_event_key"))).toBe(true);
+    expect(plan.some((row) => row.detail.startsWith("SCAN consumer_processed"))).toBe(false);
+  });
+
   it("expires old hints on the native alarm and removes only their associated rows", async () => {
     const { db, instance } = fixture();
     databases.push(db);
