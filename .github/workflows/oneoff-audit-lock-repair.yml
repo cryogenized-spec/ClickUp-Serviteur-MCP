@@ -1,0 +1,43 @@
+name: One-off audit lockfile repair (branch only)
+on:
+  push:
+    branches:
+      - fix/webhook-do-row-read-amplification-20261209
+permissions:
+  contents: read
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+      - name: Generate updated lockfile without invoking package lifecycle scripts
+        shell: bash
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          set +e
+          npm audit fix --force --package-lock-only --ignore-scripts --no-fund
+          fix_code=$?
+          npm audit --audit-level=high --json > /tmp/after-audit.json
+          audit_code=$?
+          set -e
+          echo "DEPENDENCY_GENERATION_AUDIT_FIX_EXIT=$fix_code"
+          echo "DEPENDENCY_GENERATION_AUDIT_EXIT=$audit_code"
+          python3 - <<'PY'
+          import json
+          data = json.load(open('/tmp/after-audit.json'))
+          print('AUDIT_TOTALS', json.dumps(data.get('metadata',{}).get('vulnerabilities',{})))
+          for path, prefix in [('package.json', 'PKG'), ('package-lock.json', 'LOCK')]:
+              content = open(path, encoding='utf-8').read()
+              print(f'{prefix}_BEGIN total_chars={len(content)}')
+              for n, i in enumerate(range(0, len(content), 1000)):
+                  print(f'{prefix}_CHUNK:{n}:' + json.dumps(content[i:i+1000], ensure_ascii=True))
+              print(f'{prefix}_END')
+          PY
