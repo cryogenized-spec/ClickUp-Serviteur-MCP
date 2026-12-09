@@ -239,9 +239,7 @@ describe("idempotent Durable Object webhook ingestion", () => {
       ).hint_count,
     ).toBe(5000);
     expect((await post(uuid + ":new")).status).toBe(204);
-    expect(
-      (db.prepare("SELECT COUNT(*) AS n FROM hints").get() as { n: number }).n,
-    ).toBe(5000);
+    expect((db.prepare("SELECT COUNT(*) AS n FROM hints").get() as { n: number }).n).toBe(5000);
     expect(
       (
         db.prepare("SELECT hint_count FROM hint_housekeeping WHERE id = 1").get() as {
@@ -250,7 +248,9 @@ describe("idempotent Durable Object webhook ingestion", () => {
       ).hint_count,
     ).toBe(5000);
     expect(db.prepare("SELECT 1 FROM hints WHERE event_key = ?").get(oldest)).toBeUndefined();
-    expect(db.prepare("SELECT 1 FROM hint_metadata WHERE event_key = ?").get(oldest)).toBeUndefined();
+    expect(
+      db.prepare("SELECT 1 FROM hint_metadata WHERE event_key = ?").get(oldest),
+    ).toBeUndefined();
     expect(db.prepare("SELECT 1 FROM reviewed WHERE event_key = ?").get(oldest)).toBeUndefined();
     expect(
       db.prepare("SELECT 1 FROM consumer_processed WHERE event_key = ?").get(oldest),
