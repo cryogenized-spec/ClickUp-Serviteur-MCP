@@ -36,8 +36,9 @@ function fixture(autoRefresh = false) {
     CLICKUP_WORKSPACE_ID: "555",
     CLICKUP_INDEX_AUTOSYNC_ENABLED: autoRefresh ? "true" : "false",
   } as unknown as OAuthEnv;
-  const instance = new ClickUpWebhookEvents({ storage } as unknown as DurableObjectState, env);
-  return { db, instance, alarms };
+  const state = { storage } as unknown as DurableObjectState;
+  const instance = new ClickUpWebhookEvents(state, env);
+  return { db, instance, alarms, state, env };
 }
 
 describe("idempotent Durable Object webhook ingestion", () => {
@@ -169,5 +170,127 @@ describe("idempotent Durable Object webhook ingestion", () => {
     };
     expect(metrics.retained).toBe(1);
     expect(metrics.task_index.task_refresh_pending).toBe(0);
+    expect(
+      (
+        db.prepare("SELECT hint_count FROM hint_housekeeping WHERE id = 1").get() as {
+          hint_count: number;
+        }
+      ).hint_count,
+    ).toBe(1);
+  });
+
+  it("bootstraps the existing event count once when migrating a legacy database", () => {
+    const { db, state, env } = fixture();
+    databases.push(db);
+    // Simulate an existing pre-migration object without the new counter/triggers.
+    db.exec("DROP TRIGGER hints_count_insert");
+    db.exec("DROP TRIGGER hints_count_delete");
+    db.exec("DROP TABLE hint_housekeeping");
+    db.prepare("INSERT INTO hints(event_key, task_id, event, received_at) VALUES (?, ?, ?, ?)").run(
+      "7689a169-a000-4985-8676-6902b96d6627:legacy",
+      "task1",
+      "taskCreated",
+      Date.now(),
+    );
+    new ClickUpWebhookEvents(state, env);
+    new ClickUpWebhookEvents(state, env);
+    expect(
+      (
+        db.prepare("SELECT hint_count FROM hint_housekeeping WHERE id = 1").get() as {
+          hint_count: number;
+        }
+      ).hint_count,
+    ).toBe(1);
+  });
+
+  it("deduplicates retransmissions and trims only overflow with indexed cascading cleanup", async () => {
+    const { db, instance } = fixture();
+    databases.push(db);
+    const now = Date.now();
+    const uuid = "7689a169-a000-4985-8676-6902b96d6627";
+    const insert = db.prepare(
+      "INSERT INTO hints(event_key, task_id, event, received_at) VALUES (?, ?, ?, ?)",
+    );
+    for (let i = 0; i < 5000; i++) {
+      insert.run(uuid + ":old" + i, "task1", "taskCreated", now - 5000 + i);
+    }
+    const oldest = uuid + ":old0";
+    db.prepare("INSERT INTO hint_metadata(event_key, metadata) VALUES (?, ?)").run(oldest, "{}");
+    db.prepare("INSERT INTO reviewed(event_key, acknowledged_at) VALUES (?, ?)").run(oldest, now);
+    db.prepare(
+      "INSERT INTO consumer_processed(consumer, event_key, processed_at) VALUES (?, ?, ?)",
+    ).run("watchlist", oldest, now);
+    const post = (key: string) =>
+      instance.fetch(
+        new Request("https://internal/ingest", {
+          method: "POST",
+          body: JSON.stringify([
+            { key, taskId: "task1", event: "taskCreated", receivedAt: Date.now() },
+          ]),
+        }),
+      );
+
+    expect((await post(uuid + ":old4999")).status).toBe(204);
+    expect(
+      (
+        db.prepare("SELECT hint_count FROM hint_housekeeping WHERE id = 1").get() as {
+          hint_count: number;
+        }
+      ).hint_count,
+    ).toBe(5000);
+    expect((await post(uuid + ":new")).status).toBe(204);
+    expect((db.prepare("SELECT COUNT(*) AS n FROM hints").get() as { n: number }).n).toBe(5000);
+    expect(
+      (
+        db.prepare("SELECT hint_count FROM hint_housekeeping WHERE id = 1").get() as {
+          hint_count: number;
+        }
+      ).hint_count,
+    ).toBe(5000);
+    expect(db.prepare("SELECT 1 FROM hints WHERE event_key = ?").get(oldest)).toBeUndefined();
+    expect(
+      db.prepare("SELECT 1 FROM hint_metadata WHERE event_key = ?").get(oldest),
+    ).toBeUndefined();
+    expect(db.prepare("SELECT 1 FROM reviewed WHERE event_key = ?").get(oldest)).toBeUndefined();
+    expect(
+      db.prepare("SELECT 1 FROM consumer_processed WHERE event_key = ?").get(oldest),
+    ).toBeUndefined();
+    expect(db.prepare("SELECT 1 FROM hints WHERE event_key = ?").get(uuid + ":new")).toBeDefined();
+  });
+
+  it("uses an event-key index for receipt cleanup, independent of consumer", () => {
+    const { db } = fixture();
+    databases.push(db);
+    const plan = db
+      .prepare("EXPLAIN QUERY PLAN DELETE FROM consumer_processed WHERE event_key = ?")
+      .all("event-example") as { detail: string }[];
+    expect(plan.some((row) => row.detail.includes("consumer_processed_event_key"))).toBe(true);
+    expect(plan.some((row) => row.detail.startsWith("SCAN consumer_processed"))).toBe(false);
+  });
+
+  it("expires old hints on the native alarm and removes only their associated rows", async () => {
+    const { db, instance } = fixture();
+    databases.push(db);
+    const old = "7689a169-a000-4985-8676-6902b96d6627:expired";
+    const newer = "7689a169-a000-4985-8676-6902b96d6627:newer";
+    const insert = db.prepare(
+      "INSERT INTO hints(event_key, task_id, event, received_at) VALUES (?, ?, ?, ?)",
+    );
+    insert.run(old, "task1", "taskCreated", Date.now() - 8 * 24 * 60 * 60_000);
+    insert.run(newer, "task1", "taskCreated", Date.now());
+    db.prepare("INSERT INTO hint_metadata(event_key, metadata) VALUES (?, ?)").run(old, "{}");
+    db.prepare("INSERT INTO hint_metadata(event_key, metadata) VALUES (?, ?)").run(newer, "{}");
+    await instance.alarm();
+    expect(db.prepare("SELECT 1 FROM hints WHERE event_key = ?").get(old)).toBeUndefined();
+    expect(db.prepare("SELECT 1 FROM hint_metadata WHERE event_key = ?").get(old)).toBeUndefined();
+    expect(db.prepare("SELECT 1 FROM hints WHERE event_key = ?").get(newer)).toBeDefined();
+    expect(db.prepare("SELECT 1 FROM hint_metadata WHERE event_key = ?").get(newer)).toBeDefined();
+    expect(
+      (
+        db.prepare("SELECT hint_count FROM hint_housekeeping WHERE id = 1").get() as {
+          hint_count: number;
+        }
+      ).hint_count,
+    ).toBe(1);
   });
 });

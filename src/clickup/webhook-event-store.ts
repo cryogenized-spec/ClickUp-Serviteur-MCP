@@ -29,11 +29,19 @@ export class ClickUpWebhookEvents {
       "CREATE TABLE IF NOT EXISTS hints (event_key TEXT PRIMARY KEY, task_id TEXT NOT NULL, event TEXT NOT NULL, received_at INTEGER NOT NULL)",
     );
     state.storage.sql.exec("CREATE INDEX IF NOT EXISTS hints_received ON hints(received_at)");
+    // Efficient deterministic oldest-first overflow selection.
+    state.storage.sql.exec(
+      "CREATE INDEX IF NOT EXISTS hints_received_key ON hints(received_at, event_key)",
+    );
     state.storage.sql.exec(
       "CREATE INDEX IF NOT EXISTS hints_identity ON hints(task_id, event, substr(event_key, 38))",
     );
     state.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS consumer_processed (consumer TEXT NOT NULL, event_key TEXT NOT NULL, processed_at INTEGER NOT NULL, PRIMARY KEY(consumer, event_key))",
+    );
+    // The delete trigger searches by event_key, not by the leading consumer column.
+    state.storage.sql.exec(
+      "CREATE INDEX IF NOT EXISTS consumer_processed_event_key ON consumer_processed(event_key)",
     );
     state.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS hint_metadata (event_key TEXT PRIMARY KEY, metadata TEXT NOT NULL)",
@@ -43,6 +51,21 @@ export class ClickUpWebhookEvents {
     );
     state.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS sync_owner (id INTEGER PRIMARY KEY CHECK(id = 1), workspace_id TEXT NOT NULL, subject TEXT NOT NULL)",
+    );
+    // Bootstrap existing databases only once. Per-row triggers keep the
+    // count exact, including on ignored replays and native alarm deletions.
+    // Cleanup of associated receipts happens only for actually deleted hints.
+    state.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS hint_housekeeping (id INTEGER PRIMARY KEY CHECK(id = 1), hint_count INTEGER NOT NULL CHECK(hint_count >= 0))",
+    );
+    state.storage.sql.exec(
+      "INSERT INTO hint_housekeeping(id, hint_count) SELECT 1, (SELECT COUNT(*) FROM hints) WHERE NOT EXISTS (SELECT 1 FROM hint_housekeeping WHERE id = 1)",
+    );
+    state.storage.sql.exec(
+      "CREATE TRIGGER IF NOT EXISTS hints_count_insert AFTER INSERT ON hints BEGIN UPDATE hint_housekeeping SET hint_count = hint_count + 1 WHERE id = 1; END",
+    );
+    state.storage.sql.exec(
+      "CREATE TRIGGER IF NOT EXISTS hints_count_delete AFTER DELETE ON hints BEGIN UPDATE hint_housekeeping SET hint_count = hint_count - 1 WHERE id = 1; DELETE FROM reviewed WHERE event_key = OLD.event_key; DELETE FROM hint_metadata WHERE event_key = OLD.event_key; DELETE FROM consumer_processed WHERE event_key = OLD.event_key; END",
     );
     this.taskIndex = new TaskIndexStore(
       (statement, ...bindings) => state.storage.sql.exec(statement, ...bindings),
@@ -527,22 +550,27 @@ export class ClickUpWebhookEvents {
             hint.taskId,
           );
       }
-      this.state.storage.sql.exec("DELETE FROM hints WHERE received_at < ?", now - WEEK);
-      this.state.storage.sql.exec(
-        "DELETE FROM hints WHERE event_key IN (SELECT event_key FROM hints ORDER BY received_at DESC, event_key DESC LIMIT -1 OFFSET 5000)",
-      );
-      this.state.storage.sql.exec(
-        "DELETE FROM reviewed WHERE event_key NOT IN (SELECT event_key FROM hints)",
-      );
-      this.state.storage.sql.exec(
-        "DELETE FROM hint_metadata WHERE event_key NOT IN (SELECT event_key FROM hints)",
-      );
-      this.state.storage.sql.exec(
-        "DELETE FROM consumer_processed WHERE event_key NOT IN (SELECT event_key FROM hints)",
-      );
+      // Ordinary ingests and identical retransmissions no longer scan all
+      // retained hints or receipt tables. Trim only after exceeding capacity.
+      this.trimExcessHints();
     });
     await this.scheduleAlarm(now);
     return new Response(null, { status: 204 });
+  }
+
+  /** O(1) quota-safe check; the indexed deletion touches only overflow rows.
+   * An exact maintained count avoids COUNT(*) on every webhook replay.
+   */
+  private trimExcessHints(): void {
+    const { hint_count } = this.state.storage.sql
+      .exec<{ hint_count: number }>("SELECT hint_count FROM hint_housekeeping WHERE id = 1")
+      .one();
+    if (hint_count > 5000) {
+      this.state.storage.sql.exec(
+        "DELETE FROM hints WHERE event_key IN (SELECT event_key FROM hints ORDER BY received_at, event_key LIMIT ?)",
+        hint_count - 5000,
+      );
+    }
   }
 
   /** A separate internal DO instance per Workspace stores the signing
@@ -619,16 +647,12 @@ export class ClickUpWebhookEvents {
    */
   async alarm(): Promise<void> {
     const now = Date.now();
-    this.state.storage.sql.exec("DELETE FROM hints WHERE received_at <= ?", now - WEEK);
-    this.state.storage.sql.exec(
-      "DELETE FROM reviewed WHERE event_key NOT IN (SELECT event_key FROM hints)",
-    );
-    this.state.storage.sql.exec(
-      "DELETE FROM hint_metadata WHERE event_key NOT IN (SELECT event_key FROM hints)",
-    );
-    this.state.storage.sql.exec(
-      "DELETE FROM consumer_processed WHERE event_key NOT IN (SELECT event_key FROM hints)",
-    );
+    // The native alarm performs expiry; per-row triggers remove related
+    // receipt/metadata records without full-table NOT IN scans.
+    this.state.storage.transactionSync(() => {
+      this.state.storage.sql.exec("DELETE FROM hints WHERE received_at <= ?", now - WEEK);
+      this.trimExcessHints();
+    });
     let pauseUntil: number | null = null;
     if (this.env.CLICKUP_INDEX_AUTOSYNC_ENABLED === "true") {
       const owner = this.state.storage.sql
