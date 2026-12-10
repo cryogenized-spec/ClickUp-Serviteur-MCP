@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   company:
-    if: github.ref == 'refs/heads/main' && github.repository == 'cryogenized-spec/ClickUp-Serviteur-MCP' && github.event.head_commit.message == 'ops: one-time authorized Cloudflare deploy of PR 189'
+    if: >-
+      github.ref == 'refs/heads/main' && github.repository == 'cryogenized-spec/ClickUp-Serviteur-MCP' && github.event.head_commit.message == 'ops: one-time authorized Cloudflare deploy of PR 189'
     runs-on: ubuntu-latest
     environment: company
     timeout-minutes: 20
