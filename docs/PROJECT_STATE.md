@@ -1,3 +1,15 @@
+# 21 December 2026 — Gemini MCP approval classification audit
+
+**Scope:** Source-level review of the MCP tool-risk annotations, not a change to OAuth, tool approval, or ClickUp mutation permissions.
+
+- Audited source commit `36ef5e1aa1cd582a89daa69bd78fd90411c7a36a`. The `get_clickup_connection_status` registration in [create-server.ts](../src/mcp/create-server.ts) already specifies `readOnlyHint: true`, `destructiveHint: false`. All operational catalogue registrations derive read-only status from the tool effect; ordinary company writes are non-destructive. The cleanup list in [policy.ts](../src/clickup/policy.ts) still includes actual deletions, removal of existing relationships, clearing data and irreversible merges.
+- Existing protocol tests in [phase4-mcp.test.ts](../tests/phase4-mcp.test.ts), [tool-catalog.test.ts](../tests/tool-catalog.test.ts) and [company-cleanup.test.ts](../tests/company-cleanup.test.ts) explicitly assert those classifications. The tests were inspected, not re-executed as part of this audit.
+- A connected-client diagnostic matched the audited commit and a read-only connection status call succeeded. No task, credential or upstream resource was changed. No code change or deployment is necessary based on the observed source classifications.
+- Gemini's [custom connected apps documentation](https://support.google.com/gemini/answer/17209137) currently specifies confirmation for writes, and [developer mode](https://developers.google.com/connected-apps/mcp/dev-mode) provides raw tool-schema inspection. Correct server annotations are hints, not an override of the client approval policy.
+- **Next step:** In Gemini Developer Mode, select the connected app, sync the tool schema and inspect `get_clickup_connection_status` in Tool Schemas. If its advertised annotations are correct and read-only approval is still demanded, investigate the saved action permissions or report the client behavior to Google. Do not misrepresent writes as reads or relabel destructive mutations to suppress confirmation.
+
+---
+
 # 30 November 2026 — Native OAuth Space tag access correction and shared-List diagnosis (PR #182)
 
 **Scope:** Investigate why tag creation is inaccessible despite successful company deployment of source PR #181. Remove one redundant Serviteur-only tag Space-visibility requirement: exclusive ClickUp OAuth Workspace membership is independently verified on consent, so an unlisted *real* Space can be checked via native `GET /space/{id}` before calling the existing native tag API, with exact-ID and synthetic-placeholder denials. Add a read-only Workspace-scoped `clickup_diagnose_space_tag_access()` for the configured shared List, comparing Workspace-visible Spaces, List parent, native shared-List proof and direct parent Space read. Exact design/risks: [Space-tag access diagnosis](SPACE_TAG_ACCESS_DIAGNOSIS_2026-11-30.md).
