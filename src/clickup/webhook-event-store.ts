@@ -299,7 +299,9 @@ export class ClickUpWebhookEvents {
       const since = url.searchParams.get("after_time");
       const key = url.searchParams.get("after_key");
       const consumer = url.searchParams.get("consumer");
+      const receivedSince = url.searchParams.get("received_since");
       if (
+        (receivedSince !== null && (!/^\d{1,16}$/.test(receivedSince) || !Number.isSafeInteger(Number(receivedSince)))) ||
         (consumer !== null && !validActivityConsumer(consumer)) ||
         (since === null) !== (key === null) ||
         (since !== null && (!/^\d{1,16}$/.test(since) || !Number.isSafeInteger(Number(since)))) ||
@@ -308,7 +310,7 @@ export class ClickUpWebhookEvents {
         return new Response(null, { status: 400 });
       // Seek directly on the existing composite index; valid event keys are nonempty.
       // A cursor below the retention floor starts inclusively at that floor.
-      const retentionFloor = Date.now() - WEEK;
+      const retentionFloor = Math.max(Date.now() - WEEK, Number(receivedSince ?? 0));
       const cursorTime = Number(since ?? 0);
       const rows = this.state.storage.sql
         .exec<{
