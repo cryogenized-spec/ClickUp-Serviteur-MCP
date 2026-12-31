@@ -691,7 +691,13 @@ async function readSmallMessage(request: Request): Promise<Obj | null> {
 // The Worker validates its normal origin/configuration before reaching it.
 export async function publicWakeDiscovery(
   request: Request,
-  env: OAuthEnv,
+  env: Pick<
+    OAuthEnv,
+    | "CLICKUP_COMPANY_PROFILE"
+    | "CLICKUP_WEBHOOK_ENABLED"
+    | "CLICKUP_LIVE_ENABLED"
+    | "CLICKUP_WAKE_USER_ID"
+  >,
 ): Promise<Response | null> {
   const url = new URL(request.url);
   if (
