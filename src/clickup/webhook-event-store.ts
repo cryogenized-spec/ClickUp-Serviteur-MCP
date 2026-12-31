@@ -1,4 +1,5 @@
 import type { OAuthEnv } from "../auth/env.js";
+import { ClickUpWakeOutbox } from "./wake-events.js";
 import { FollowupLedger, FollowupLedgerError } from "./followup-ledger.js";
 import { grantForSignedWebhook, retryDelayMs, synchronizeDirtyTask } from "./task-index-sync.js";
 import {
@@ -20,6 +21,7 @@ const WEEK = 7 * 24 * 60 * 60 * 1000;
 export class ClickUpWebhookEvents {
   private readonly taskIndex: TaskIndexStore;
   private readonly followups: FollowupLedger;
+  private readonly wake: ClickUpWakeOutbox | undefined;
 
   constructor(
     private readonly state: DurableObjectState,
@@ -75,11 +77,13 @@ export class ClickUpWebhookEvents {
       (statement, ...bindings) => state.storage.sql.exec(statement, ...bindings),
       (action) => state.storage.transactionSync(action),
     );
+    this.wake = env.CLICKUP_WAKE_USER_ID ? new ClickUpWakeOutbox(state, env) : undefined;
   }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (request.method === "POST" && path === "/wake/rpc" && this.wake) return this.wake.rpc(await request.json().catch(() => null));
     // Actor/Workspace-private RPCs. The MCP caller must first reverify current
     // ClickUp task access with this individual OAuth actor; never expose these
     // routes on the public Worker router.
@@ -501,6 +505,7 @@ export class ClickUpWebhookEvents {
         taskId,
         event,
         receivedAt,
+        ...(envelope && typeof item["wakeIdentity"] === "string" && /^[a-f0-9]{64}$/.test(item["wakeIdentity"]) ? { wakeIdentity: item["wakeIdentity"] } : {}),
         ...(Object.keys(metadata).length ? { metadata } : {}),
       });
     }
@@ -553,6 +558,7 @@ export class ClickUpWebhookEvents {
             eventKey,
             hint.taskId,
           );
+        if (envelope) this.wake?.enqueue(String(envelope["subject"]), hint, eventKey, inserted.length > 0, now);
       }
       // Ordinary ingests and identical retransmissions no longer scan all
       // retained hints or receipt tables. Trim only after exceeding capacity.
@@ -705,6 +711,10 @@ export class ClickUpWebhookEvents {
         }
       }
     }
+    await this.wake?.deliver(async (subject) => {
+      const grant = await grantForSignedWebhook({ workspaceId: this.env.CLICKUP_WORKSPACE_ID ?? "", subject }, this.env);
+      return grant.clickupUserId === this.env.CLICKUP_WAKE_USER_ID && grant.resourceScope === "workspace";
+    });
     await this.scheduleAlarm(Date.now(), pauseUntil, true);
   }
 
@@ -731,7 +741,8 @@ export class ClickUpWebhookEvents {
           refresh = Math.max(now + 1000, pausedUntil ?? (due === 0 ? now + 2000 : due));
       }
     }
-    const candidates = [expiry, refresh].filter((value): value is number => value !== null);
+    const wake = this.wake?.nextDue() ?? null;
+    const candidates = [expiry, refresh, wake === null ? null : Math.max(now + 1000, wake)].filter((value): value is number => value !== null);
     if (candidates.length > 0) {
       const next = Math.min(...candidates);
       const existing = await this.state.storage.getAlarm();
