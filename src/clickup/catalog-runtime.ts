@@ -2484,6 +2484,7 @@ export async function runCatalogOperation(
       while (hasMore && eventsScanned - filteredEvents < eventLimit) {
         const url = new URL("https://internal/pending");
         if (typeof consumer === "string") url.searchParams.set("consumer", consumer);
+        if (typeof receivedSince === "number") url.searchParams.set("received_since", String(receivedSince));
         if (cursorTime !== undefined && cursorKey !== undefined) {
           url.searchParams.set("after_time", String(cursorTime));
           url.searchParams.set("after_key", cursorKey);
