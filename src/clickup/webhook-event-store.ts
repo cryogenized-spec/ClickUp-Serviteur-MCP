@@ -306,6 +306,10 @@ export class ClickUpWebhookEvents {
         (key !== null && !/^[a-f0-9-]{36}:[a-zA-Z0-9_-]{1,100}$/i.test(key))
       )
         return new Response(null, { status: 400 });
+      // Seek directly on the existing composite index; valid event keys are nonempty.
+      // A cursor below the retention floor starts inclusively at that floor.
+      const retentionFloor = Date.now() - WEEK;
+      const cursorTime = Number(since ?? 0);
       const rows = this.state.storage.sql
         .exec<{
           event_key: string;
@@ -315,13 +319,11 @@ export class ClickUpWebhookEvents {
           metadata_json: string | null;
         }>(
           consumer === null
-            ? "SELECT h.event_key, h.task_id, h.event, h.received_at, m.metadata AS metadata_json FROM hints h LEFT JOIN hint_metadata m ON h.event_key = m.event_key LEFT JOIN reviewed r ON h.event_key = r.event_key WHERE r.event_key IS NULL AND h.received_at >= ? AND (h.received_at > ? OR (h.received_at = ? AND h.event_key > ?)) ORDER BY h.received_at, h.event_key LIMIT 11"
-            : "SELECT h.event_key, h.task_id, h.event, h.received_at, m.metadata AS metadata_json FROM hints h LEFT JOIN hint_metadata m ON h.event_key = m.event_key LEFT JOIN consumer_processed p ON h.event_key = p.event_key AND p.consumer = ? WHERE p.event_key IS NULL AND h.received_at >= ? AND (h.received_at > ? OR (h.received_at = ? AND h.event_key > ?)) ORDER BY h.received_at, h.event_key LIMIT 11",
+            ? "SELECT h.event_key, h.task_id, h.event, h.received_at, m.metadata AS metadata_json FROM hints h LEFT JOIN hint_metadata m ON h.event_key = m.event_key LEFT JOIN reviewed r ON h.event_key = r.event_key WHERE r.event_key IS NULL AND (h.received_at, h.event_key) > (?, ?) ORDER BY h.received_at, h.event_key LIMIT 11"
+            : "SELECT h.event_key, h.task_id, h.event, h.received_at, m.metadata AS metadata_json FROM hints h LEFT JOIN hint_metadata m ON h.event_key = m.event_key LEFT JOIN consumer_processed p ON h.event_key = p.event_key AND p.consumer = ? WHERE p.event_key IS NULL AND (h.received_at, h.event_key) > (?, ?) ORDER BY h.received_at, h.event_key LIMIT 11",
           ...(consumer === null ? [] : [consumer]),
-          Date.now() - WEEK,
-          Number(since ?? 0),
-          Number(since ?? 0),
-          key ?? "",
+          Math.max(retentionFloor, cursorTime),
+          cursorTime < retentionFloor ? "" : key ?? "",
         )
         .toArray();
       const events = rows.slice(0, 10).map(({ metadata_json, ...row }) => {
