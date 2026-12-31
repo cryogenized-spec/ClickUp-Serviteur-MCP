@@ -29,6 +29,9 @@ export interface OAuthEnv {
   readonly CLICKUP_READ_GITHUB_IDS?: string;
   readonly CLICKUP_QUOTA?: unknown;
   readonly CLICKUP_WEBHOOK_ENABLED?: string;
+  /** Exact owner ClickUp ID for the private native attention event extension. */
+  readonly CLICKUP_WAKE_USER_ID?: string;
+  readonly CLICKUP_WORKSPACE_GITHUB_IDS?: string;
   /** Operator-controlled activation of signed-event-driven task index refresh. */
   readonly CLICKUP_INDEX_AUTOSYNC_ENABLED?: string;
   readonly CLICKUP_WEBHOOK_REGISTRATIONS?: string;
