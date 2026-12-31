@@ -1,5 +1,8 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createProtocolHandler } from "../mcp/handler.js";
+import { wakeMcp } from "../clickup/wake-events.js";
+import { requireReadGrant } from "../clickup/policy.js";
+import { readVerifiedTaskForIndex } from "../clickup/catalog-runtime.js";
 import { requireActivePrincipal } from "./staff.js";
 import { handleAuthorizationPage } from "./authorize.js";
 import type { OAuthEnv } from "./env.js";
@@ -57,16 +60,17 @@ export function handleOAuthRequest(
           );
           // These facts come ONLY from the OAuthProvider-validated context.
           // MCP does not validate Authorization headers or reconstruct authInfo.
-          return createProtocolHandler({ bindings: currentEnv }).fetch(incoming, {
-            authInfo: {
-              token: claims.token,
-              clientId: claims.clientId,
-              scopes: [...principal.scopes],
-              expiresAt: claims.expiresAt,
-              resource: new URL(claims.audience),
-              extra: { subject: principal.subject, githubId: principal.githubId },
-            },
-          });
+          const authInfo = {
+            token: claims.token,
+            clientId: claims.clientId,
+            scopes: [...principal.scopes],
+            expiresAt: claims.expiresAt,
+            resource: new URL(claims.audience),
+            extra: { subject: principal.subject, githubId: principal.githubId },
+          };
+          return wakeMcp(incoming, currentEnv, authInfo,
+            () => createProtocolHandler({ bindings: currentEnv }).fetch(incoming, { authInfo }),
+            requireReadGrant, readVerifiedTaskForIndex);
         } catch {
           return new Response("Forbidden", { status: 403 });
         }
