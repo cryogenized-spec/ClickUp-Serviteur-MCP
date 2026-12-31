@@ -70,9 +70,14 @@ export async function handleOAuthRequest(
             resource: new URL(claims.audience),
             extra: { subject: principal.subject, githubId: principal.githubId },
           };
-          return wakeMcp(incoming, currentEnv, authInfo,
+          return wakeMcp(
+            incoming,
+            currentEnv,
+            authInfo,
             () => createProtocolHandler({ bindings: currentEnv }).fetch(incoming, { authInfo }),
-            requireReadGrant, readVerifiedTaskForIndex);
+            requireReadGrant,
+            readVerifiedTaskForIndex,
+          );
         } catch {
           return new Response("Forbidden", { status: 403 });
         }

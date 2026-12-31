@@ -241,7 +241,9 @@ export async function receiveClickUpWebhook(
         new TextEncoder().encode(JSON.stringify(["history-v2", taskId, event, id])),
       );
       const wakeMaterial = wakeIdentityMaterial(taskId, id, metadata);
-      const wakeIdentity = wakeMaterial ? await hash(new TextEncoder().encode(wakeMaterial)) : undefined;
+      const wakeIdentity = wakeMaterial
+        ? await hash(new TextEncoder().encode(wakeMaterial))
+        : undefined;
       hints.push({
         key: webhookId + ":" + identity,
         ...(wakeIdentity ? { wakeIdentity } : {}),
