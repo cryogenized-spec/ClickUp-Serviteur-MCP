@@ -1,4 +1,5 @@
 import { verifyClickUpWebhookSignature } from "./webhook-signature.js";
+import { wakeIdentityMaterial } from "./wake-events.js";
 
 type Json = Record<string, unknown>;
 const object = (value: unknown): Json | null =>
@@ -19,6 +20,8 @@ export interface WebhookHint {
   readonly event: string;
   readonly receivedAt: number;
   readonly metadata?: WebhookMetadata;
+  /** Signed history-derived identity, independent of the webhook event type. */
+  readonly wakeIdentity?: string;
 }
 
 // Optional, bounded routing hints. Never copy arbitrary before/after values or text.
@@ -237,8 +240,11 @@ export async function receiveClickUpWebhook(
       const identity = await hash(
         new TextEncoder().encode(JSON.stringify(["history-v2", taskId, event, id])),
       );
+      const wakeMaterial = wakeIdentityMaterial(taskId, id, metadata);
+      const wakeIdentity = wakeMaterial ? await hash(new TextEncoder().encode(wakeMaterial)) : undefined;
       hints.push({
         key: webhookId + ":" + identity,
+        ...(wakeIdentity ? { wakeIdentity } : {}),
         taskId,
         event,
         receivedAt: now,
