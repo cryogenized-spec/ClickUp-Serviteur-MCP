@@ -135,6 +135,7 @@ describe("ClickUp webhook ingress", () => {
         taskId: "abc123",
         event: "taskCommentPosted",
         receivedAt: 1000,
+        wakeIdentity: "a4ce63c9becea29dcdf9946879c1e95164795a28495bae91d68b0491223107d4",
         metadata: {
           actor_user_id: "183",
           comment_id: "648893191",
@@ -175,6 +176,7 @@ describe("ClickUp webhook ingress", () => {
         taskId: "abc123",
         event: "taskAssigneeUpdated",
         receivedAt: 1000,
+        wakeIdentity: "5a4fe638a0affab70904876b0a45668dc9f38b77dc8fa10470e4046a894a0de5",
         metadata: { actor_user_id: "183", assignee_user_id: "707", field: "assignee_add" },
       },
     ]);

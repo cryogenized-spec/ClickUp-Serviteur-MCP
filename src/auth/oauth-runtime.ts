@@ -1,6 +1,6 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { createProtocolHandler } from "../mcp/handler.js";
-import { wakeMcp } from "../clickup/wake-events.js";
+import { publicWakeDiscovery, wakeMcp } from "../clickup/wake-events.js";
 import { requireReadGrant } from "../clickup/policy.js";
 import { readVerifiedTaskForIndex } from "../clickup/catalog-runtime.js";
 import { requireActivePrincipal } from "./staff.js";
@@ -12,12 +12,14 @@ import type { OAuthEnv } from "./env.js";
  * verifying a resource-audience-bound token. An ordinary exported handler avoids
  * introducing a second runtime-specific WorkerEntrypoint class.
  */
-export function handleOAuthRequest(
+export async function handleOAuthRequest(
   request: Request,
   env: OAuthEnv,
   context: Parameters<OAuthProvider<OAuthEnv>["fetch"]>[2],
   origin: string,
 ): Promise<Response> {
+  const discovery = await publicWakeDiscovery(request, env);
+  if (discovery) return discovery;
   const provider = new OAuthProvider<OAuthEnv>({
     apiRoute: "/mcp",
     apiHandler: {
@@ -68,9 +70,14 @@ export function handleOAuthRequest(
             resource: new URL(claims.audience),
             extra: { subject: principal.subject, githubId: principal.githubId },
           };
-          return wakeMcp(incoming, currentEnv, authInfo,
+          return wakeMcp(
+            incoming,
+            currentEnv,
+            authInfo,
             () => createProtocolHandler({ bindings: currentEnv }).fetch(incoming, { authInfo }),
-            requireReadGrant, readVerifiedTaskForIndex);
+            requireReadGrant,
+            readVerifiedTaskForIndex,
+          );
         } catch {
           return new Response("Forbidden", { status: 403 });
         }

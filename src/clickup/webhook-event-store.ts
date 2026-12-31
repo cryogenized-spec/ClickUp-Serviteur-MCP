@@ -83,7 +83,8 @@ export class ClickUpWebhookEvents {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
-    if (request.method === "POST" && path === "/wake/rpc" && this.wake) return this.wake.rpc(await request.json().catch(() => null));
+    if (request.method === "POST" && path === "/wake/rpc" && this.wake)
+      return this.wake.rpc(await request.json().catch(() => null));
     // Actor/Workspace-private RPCs. The MCP caller must first reverify current
     // ClickUp task access with this individual OAuth actor; never expose these
     // routes on the public Worker router.
@@ -305,7 +306,8 @@ export class ClickUpWebhookEvents {
       const consumer = url.searchParams.get("consumer");
       const receivedSince = url.searchParams.get("received_since");
       if (
-        (receivedSince !== null && (!/^\d{1,16}$/.test(receivedSince) || !Number.isSafeInteger(Number(receivedSince)))) ||
+        (receivedSince !== null &&
+          (!/^\d{1,16}$/.test(receivedSince) || !Number.isSafeInteger(Number(receivedSince)))) ||
         (consumer !== null && !validActivityConsumer(consumer)) ||
         (since === null) !== (key === null) ||
         (since !== null && (!/^\d{1,16}$/.test(since) || !Number.isSafeInteger(Number(since)))) ||
@@ -329,7 +331,7 @@ export class ClickUpWebhookEvents {
             : "SELECT h.event_key, h.task_id, h.event, h.received_at, m.metadata AS metadata_json FROM hints h LEFT JOIN hint_metadata m ON h.event_key = m.event_key LEFT JOIN consumer_processed p ON h.event_key = p.event_key AND p.consumer = ? WHERE p.event_key IS NULL AND (h.received_at, h.event_key) > (?, ?) ORDER BY h.received_at, h.event_key LIMIT 11",
           ...(consumer === null ? [] : [consumer]),
           Math.max(retentionFloor, cursorTime),
-          cursorTime < retentionFloor ? "" : key ?? "",
+          cursorTime < retentionFloor ? "" : (key ?? ""),
         )
         .toArray();
       const events = rows.slice(0, 10).map(({ metadata_json, ...row }) => {
@@ -505,7 +507,11 @@ export class ClickUpWebhookEvents {
         taskId,
         event,
         receivedAt,
-        ...(envelope && typeof item["wakeIdentity"] === "string" && /^[a-f0-9]{64}$/.test(item["wakeIdentity"]) ? { wakeIdentity: item["wakeIdentity"] } : {}),
+        ...(envelope &&
+        typeof item["wakeIdentity"] === "string" &&
+        /^[a-f0-9]{64}$/.test(item["wakeIdentity"])
+          ? { wakeIdentity: item["wakeIdentity"] }
+          : {}),
         ...(Object.keys(metadata).length ? { metadata } : {}),
       });
     }
@@ -558,7 +564,8 @@ export class ClickUpWebhookEvents {
             eventKey,
             hint.taskId,
           );
-        if (envelope) this.wake?.enqueue(String(envelope["subject"]), hint, eventKey, inserted.length > 0, now);
+        if (envelope)
+          this.wake?.enqueue(String(envelope["subject"]), hint, eventKey, inserted.length > 0, now);
       }
       // Ordinary ingests and identical retransmissions no longer scan all
       // retained hints or receipt tables. Trim only after exceeding capacity.
@@ -712,8 +719,13 @@ export class ClickUpWebhookEvents {
       }
     }
     await this.wake?.deliver(async (subject) => {
-      const grant = await grantForSignedWebhook({ workspaceId: this.env.CLICKUP_WORKSPACE_ID ?? "", subject }, this.env);
-      return grant.clickupUserId === this.env.CLICKUP_WAKE_USER_ID && grant.resourceScope === "workspace";
+      const grant = await grantForSignedWebhook(
+        { workspaceId: this.env.CLICKUP_WORKSPACE_ID ?? "", subject },
+        this.env,
+      );
+      return (
+        grant.clickupUserId === this.env.CLICKUP_WAKE_USER_ID && grant.resourceScope === "workspace"
+      );
     });
     await this.scheduleAlarm(Date.now(), pauseUntil, true);
   }
@@ -742,7 +754,9 @@ export class ClickUpWebhookEvents {
       }
     }
     const wake = this.wake?.nextDue() ?? null;
-    const candidates = [expiry, refresh, wake === null ? null : Math.max(now + 1000, wake)].filter((value): value is number => value !== null);
+    const candidates = [expiry, refresh, wake === null ? null : Math.max(now + 1000, wake)].filter(
+      (value): value is number => value !== null,
+    );
     if (candidates.length > 0) {
       const next = Math.min(...candidates);
       const existing = await this.state.storage.getAlarm();

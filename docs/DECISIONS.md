@@ -39,6 +39,8 @@
 
 | D-026 | 2026-11-12 | ACCEPTED (owner direction) | **One operational ClickUp Serviteur MCP connection and one unified tool catalogue** in ChatGPT; do not require a second staging connector. | The separate Cloudflare staging Worker is internal release infrastructure only, for isolated tests through protected CI or explicit operator-operated probes. Promote approved source into the same existing company MCP connection after gates; never reuse company OAuth credentials for staging or bypass its authorization. |
 
+| D-027 | 2026-12-31 | ACCEPTED (explicit owner approval) | Permit metadata-only public discovery of the company worker's native attention event, advertising initialize/events/list; no data access, tool catalogue, tool execution, subscriptions, acknowledgement or owner identity without OAuth. | Match the proven WhatsApp subscription discovery pattern. Restrict to configured company wake deployment; validate negative boundary tests and retain same OAuth provider and one existing connection. |
+
 ## Record an accepted decision
 
 Add a new row (or change PROPOSED → ACCEPTED) with the owner's actual review decision, date/time in SAST if known, trade-offs, and affected files. For changed decisions, mark original SUPERSEDED and link the replacement. Don't fabricate approval.
