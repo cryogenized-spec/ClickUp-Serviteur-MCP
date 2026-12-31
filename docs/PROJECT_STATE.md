@@ -1,3 +1,13 @@
+# 31 December 2026 — Native event discovery compatibility candidate (D-027)
+
+**Scope:** Existing company MCP only; static anonymous initialize/events/list (plus stateless ping/initialized acknowledgement) while tools/list, tools/call, subscribe/unsubscribe, wake context/acknowledgement and all ClickUp information remain OAuth-only. Explicit owner approval granted for static schema only. No new connector, subscriptions, historical replay, polling, mirror, credentials or webhook changes.
+
+**Evidence:** Production version 49 (`3113733d-a7ec-4c5f-8061-6814cb8f2fce`), source base `8892e35295998a7640aecf3fadcc5630cff070e2`, has authenticated wake tools and live event support; status shows zero subscriptions. Comparison with deployed WhatsApp edge auth establishes that working event discovery publishes static initialization and event definitions before OAuth, unlike ClickUp's owner-gated discovery. Callback signing/registration fields match. This is a plausible discovery cause; native client registration has not yet been confirmed.
+
+**Candidate:** branch `fix/native-attention-event-discovery-20261231`. Local Node 24 transform-types tests passed original 10 routing cases/outbox/auth/dedupe/receipt/backoff and new static discovery smoke (operations/headers/disabled config/query/GET/wrong path/malformed/batch/oversize all excluded). Full pinned CI, exact-head review, production deployment and live registration remain unverified. Existing fallback is unchanged. Next action: finish required CI/review before promotion; refresh the existing connector after deploy and verify Galatea's one subscription (`galatea-priority-watch`) and first genuine autonomous wake.
+
+---
+
 # 30 November 2026 — Native OAuth Space tag access correction and shared-List diagnosis (PR #182)
 
 **Scope:** Investigate why tag creation is inaccessible despite successful company deployment of source PR #181. Remove one redundant Serviteur-only tag Space-visibility requirement: exclusive ClickUp OAuth Workspace membership is independently verified on consent, so an unlisted *real* Space can be checked via native `GET /space/{id}` before calling the existing native tag API, with exact-ID and synthetic-placeholder denials. Add a read-only Workspace-scoped `clickup_diagnose_space_tag_access()` for the configured shared List, comparing Workspace-visible Spaces, List parent, native shared-List proof and direct parent Space read. Exact design/risks: [Space-tag access diagnosis](SPACE_TAG_ACCESS_DIAGNOSIS_2026-11-30.md).

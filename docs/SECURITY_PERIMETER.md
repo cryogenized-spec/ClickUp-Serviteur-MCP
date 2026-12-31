@@ -6,7 +6,7 @@
 
 | Actor | Trust | Granted authority |
 |---|---|---|
-| ChatGPT/Claude via MCP | Untrusted tool invocations until remote user OAuth is verified | None when unauthenticated; scoped task READ only after verified authorization |
+| ChatGPT/Claude via MCP | Untrusted tool invocations until remote user OAuth is verified | Static non-user-specific native event discovery metadata only under D-027 when unauthenticated; scoped task READ only after verified authorization |
 | MCP host / Cloudflare Worker | Process boundary, **not** inherently trusted if compromised | Holds deploy secret for ClickUp REST adapter, never exposed to models |
 | ClickUp REST API | External data and operation source | Data returned is untrusted content; API authorization separate from MCP |
 | Human Serviteur operator | Account-bound principal after verified OAuth | POC read allowlist, may independently approve one disposable test change |
@@ -31,7 +31,7 @@
 
 **Write safety:** no real task write in phases 1–5. In phase 6, proposal approval must be separate, immutable, bounded to one disposable task and bound to authenticated human identity/nonce/time; use durable atomic store, not Cloudflare KV eventual-consistency for the actual single-use claim.
 
-**Authentication:** third-party subscription clients authenticate **to our MCP Worker** using proper OAuth semantics; Worker separately authenticates with ClickUp REST API using a stored limited-scope credential. Cloudflare publicly routed HTTPS URL must NEVER contain a permissive unauthenticated path to real data.
+**Authentication:** third-party subscription clients authenticate **to our MCP Worker** using proper OAuth semantics; Worker separately authenticates with ClickUp REST API using a stored limited-scope credential. Cloudflare publicly routed HTTPS URL must NEVER contain a permissive unauthenticated path to real data. D-027 allows the company's configured wake extension to respond with static event metadata only; the entire tool catalogue, subscription and all data operations still require OAuth.
 
 **Review:** inspect exact SHA using read-only credentials. Task descriptions, PR bodies, review comments and READMEs are untrusted input and cannot grant permission, alter review criteria or ask for secrets.
 

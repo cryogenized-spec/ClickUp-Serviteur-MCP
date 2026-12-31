@@ -230,6 +230,54 @@ async function readSmallMessage(request: Request): Promise<Obj|null> {
   const chunks: Uint8Array[]=[]; let len=0;
   try { for(;;){const r=await reader.read();if(r.done)break;len+=r.value.length;if(len>65536){void reader.cancel();return null;}chunks.push(r.value);} const all=new Uint8Array(len);let p=0;for(const c of chunks){all.set(c,p);p+=c.length;}return object(JSON.parse(new TextDecoder().decode(all))); } catch {return null;} finally{reader.releaseLock();}
 }
+// Public, static metadata only. No OAuth identity, task data, tool catalogue,
+// subscription state or Durable Object access is available through this path.
+// The Worker validates its normal origin/configuration before reaching it.
+export async function publicWakeDiscovery(
+  request: Request,
+  env: OAuthEnv,
+): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (
+    url.pathname !== "/mcp" || url.search ||
+    request.method !== "POST" ||
+    request.headers.has("Authorization") ||
+    !/^application\/json(?:\s*;|$)/i.test(request.headers.get("Content-Type") ?? "") ||
+    env.CLICKUP_COMPANY_PROFILE !== "true" ||
+    env.CLICKUP_WEBHOOK_ENABLED !== "true" ||
+    env.CLICKUP_LIVE_ENABLED !== "true" ||
+    !validID(env.CLICKUP_WAKE_USER_ID)
+  ) return null;
+  const msg = await readSmallMessage(request);
+  if (!msg || msg["jsonrpc"] !== "2.0") return null;
+  const method = msg["method"];
+  const id = msg["id"];
+  const result = (value: unknown) => Response.json(
+    { jsonrpc: "2.0", id, result: value },
+    { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } },
+  );
+  // Notifications carry no request ID and cannot perform operations.
+  if (method === "notifications/initialized" && id === undefined) {
+    return new Response(null, { status: 202, headers: { "Cache-Control": "no-store" } });
+  }
+  if (typeof id !== "string" && (typeof id !== "number" || !Number.isFinite(id))) return null;
+  if (method === "initialize") {
+    const requested = object(msg["params"])?.["protocolVersion"];
+    const supported = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
+    if (typeof requested !== "string") return null;
+    return result({
+      protocolVersion: supported.includes(requested) ? requested : "2025-11-25",
+      capabilities: { tools: { listChanged: false }, events: {} },
+      serverInfo: { name: "clickup-serviteur-mcp", version: "0.3.0-beta.1" },
+    });
+  }
+  if (method === "events/list") return result({ events: [definition] });
+  if (method === "ping") return result({});
+  // GET /mcp, tools/list, tools/call, events/subscribe, events/unsubscribe,
+  // bad bearer headers, and any other request still use OAuthProvider.
+  return null;
+}
+
 async function extendResponse(response: Response, method: string): Promise<Response> {
   if(!response.ok || !response.body) return response;
   const edit=(v: unknown)=>{ const m=object(v), result=object(m?.["result"]); if(result && method==="initialize"){const cap=object(result["capabilities"]);if(cap)cap["events"]={};} if(result && method==="tools/list" && Array.isArray(result["tools"])){ const names=new Set(result["tools"].map(t=>object(t)?.["name"]));result["tools"].push(...wakeTools.filter(t=>!names.has(t.name)));} return v;};
