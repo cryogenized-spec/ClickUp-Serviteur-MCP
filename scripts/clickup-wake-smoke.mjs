@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
-import {ClickUpWakeOutbox,wakeKind,wakeIdentityMaterial,wakeMcp} from '../src/clickup/wake-events.ts';
+import {ClickUpWakeOutbox,wakeKind,wakeMcp} from '../src/clickup/wake-events.ts';
+import {wakeIdentityMaterial} from '../src/clickup/wake-identity.ts';
 const db=new DatabaseSync(':memory:');let alarm=null,queries=0;
 const state={storage:{sql:{exec(q,...args){queries++;const st=db.prepare(q);let rows=[];if(st.columns().length)rows=st.all(...args);else st.run(...args);return{toArray:()=>rows};}},transactionSync(fn){db.exec('BEGIN');try{const r=fn();db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}},getAlarm:async()=>alarm,setAlarm:async a=>{alarm=a}}};
 db.exec('CREATE TABLE hints(event_key TEXT PRIMARY KEY); CREATE TABLE consumer_processed(consumer TEXT,event_key TEXT,processed_at INTEGER,PRIMARY KEY(consumer,event_key));');

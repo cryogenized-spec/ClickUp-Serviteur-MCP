@@ -101,19 +101,6 @@ export function wakeKind(meta: Meta | undefined, owner: string): "assignment" | 
     return "mention";
   return null;
 }
-// Same signed history item across generic/specialized webhook types; same comment
-// mention is not emitted again for a routine comment edit.
-export function wakeIdentityMaterial(task: string, history: string, meta: Meta): string | null {
-  if (meta["field"] === "assignee_add" && validID(meta["assignee_user_id"]))
-    return JSON.stringify(["assignment-v1", task, history]);
-  if (Array.isArray(meta["mentioned_user_ids"]) && meta["mentioned_user_ids"].length)
-    return JSON.stringify([
-      "mention-v1",
-      task,
-      validID(meta["comment_id"]) ? meta["comment_id"] : history,
-    ]);
-  return null;
-}
 function callbackUrl(v: unknown) {
   if (typeof v !== "string" || v.length > 2048) throw fail(-32602, "Invalid callback URL");
   let u: URL;
@@ -145,7 +132,7 @@ function signingSecret(v: unknown) {
     throw fail(-32602, "Invalid signing secret");
   }
   if (b.length < 24 || b.length > 64) throw fail(-32602, "Invalid signing secret");
-  return b;
+  return new Uint8Array(b);
 }
 async function signedHeaders(secret: string, id: string, body: string, sub: string) {
   const t = String(Math.floor(Date.now() / 1000));

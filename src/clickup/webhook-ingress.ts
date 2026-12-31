@@ -1,5 +1,5 @@
 import { verifyClickUpWebhookSignature } from "./webhook-signature.js";
-import { wakeIdentityMaterial } from "./wake-events.js";
+import { wakeIdentityMaterial } from "./wake-identity.js";
 
 type Json = Record<string, unknown>;
 const object = (value: unknown): Json | null =>
