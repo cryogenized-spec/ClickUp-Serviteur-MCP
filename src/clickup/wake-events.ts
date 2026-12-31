@@ -650,7 +650,7 @@ export class ClickUpWakeOutbox {
   }
 }
 // Intercept only the custom native extension and append metadata to SDK
-// initialize/tools/list responses. OAuthProvider remains the sole auth gate.
+// legacy initialize, modern server/discover and tools/list responses. OAuthProvider remains the sole auth gate.
 async function readSmallMessage(request: Request): Promise<Obj | null> {
   if (
     request.method !== "POST" ||
@@ -686,6 +686,29 @@ async function readSmallMessage(request: Request): Promise<Obj | null> {
     reader.releaseLock();
   }
 }
+const MODERN_WAKE_PROTOCOL = "2026-07-28";
+const wakeServerInfo = {
+  name: "clickup-serviteur-mcp",
+  version: "0.3.0-beta.1",
+};
+const wakeCapabilities = { tools: { listChanged: false }, events: {} };
+function modernWakeRequest(request: Request, message: Obj): boolean {
+  const header = request.headers.get("MCP-Protocol-Version");
+  const meta = object(object(message["params"])?.["_meta"]);
+  const version = meta?.["io.modelcontextprotocol/protocolVersion"];
+  return (
+    (header ?? version) === MODERN_WAKE_PROTOCOL &&
+    (header === null || version === undefined || header === version)
+  );
+}
+function wakeResult(value: Obj, modern: boolean, cacheable = false): Obj {
+  if (!modern) return value;
+  return {
+    ...value,
+    resultType: "complete",
+    ...(cacheable ? { ttlMs: 0, cacheScope: "private" } : {}),
+  };
+}
 // Public, static metadata only. No OAuth identity, task data, tool catalogue,
 // subscription state or Durable Object access is available through this path.
 // The Worker validates its normal origin/configuration before reaching it.
@@ -719,11 +742,19 @@ export async function publicWakeDiscovery(
   const result = (value: unknown) =>
     Response.json(
       { jsonrpc: "2.0", id, result: value },
-      { headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } },
+      {
+        headers: {
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      },
     );
   // Notifications carry no request ID and cannot perform operations.
   if (method === "notifications/initialized" && id === undefined) {
-    return new Response(null, { status: 202, headers: { "Cache-Control": "no-store" } });
+    return new Response(null, {
+      status: 202,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
   if (typeof id !== "string" && (typeof id !== "number" || !Number.isFinite(id))) return null;
   if (method === "initialize") {
@@ -732,12 +763,26 @@ export async function publicWakeDiscovery(
     if (typeof requested !== "string") return null;
     return result({
       protocolVersion: supported.includes(requested) ? requested : "2025-11-25",
-      capabilities: { tools: { listChanged: false }, events: {} },
-      serverInfo: { name: "clickup-serviteur-mcp", version: "0.3.0-beta.1" },
+      capabilities: wakeCapabilities,
+      serverInfo: wakeServerInfo,
     });
   }
-  if (method === "events/list") return result({ events: [definition] });
-  if (method === "ping") return result({});
+  if (method === "server/discover") {
+    return result(
+      wakeResult(
+        {
+          supportedVersions: [MODERN_WAKE_PROTOCOL],
+          capabilities: wakeCapabilities,
+          _meta: { "io.modelcontextprotocol/serverInfo": wakeServerInfo },
+        },
+        true,
+        true,
+      ),
+    );
+  }
+  const modern = modernWakeRequest(request, msg);
+  if (method === "events/list") return result(wakeResult({ events: [definition] }, modern, true));
+  if (method === "ping") return result(wakeResult({}, modern));
   // GET /mcp, tools/list, tools/call, events/subscribe, events/unsubscribe,
   // bad bearer headers, and any other request still use OAuthProvider.
   return null;
@@ -748,7 +793,7 @@ async function extendResponse(response: Response, method: string): Promise<Respo
   const edit = (v: unknown) => {
     const m = object(v),
       result = object(m?.["result"]);
-    if (result && method === "initialize") {
+    if (result && (method === "initialize" || method === "server/discover")) {
       const cap = object(result["capabilities"]);
       if (cap) cap["events"] = {};
     }
@@ -814,11 +859,20 @@ export async function wakeMcp(
   const method = msg["method"],
     params = object(msg["params"]) ?? {},
     id = msg["id"] ?? null;
-  if (method === "initialize" || (method === "tools/list" && !params["cursor"]))
+  if (
+    method === "initialize" ||
+    method === "server/discover" ||
+    (method === "tools/list" && !params["cursor"])
+  )
     return extendResponse(await next(), String(method));
-  const result = (value: unknown) =>
+  const modern = modernWakeRequest(request, msg);
+  const result = (value: Obj) =>
     Response.json(
-      { jsonrpc: "2.0", id, result: value },
+      {
+        jsonrpc: "2.0",
+        id,
+        result: wakeResult(value, modern, method === "events/list"),
+      },
       { headers: { "Cache-Control": "no-store" } },
     );
   const err = (code: number, message: string | undefined) =>
@@ -876,13 +930,19 @@ export async function wakeMcp(
     }
     return result(
       isTool
-        ? { content: [{ type: "text", text: JSON.stringify(x.value) }], structuredContent: x.value }
+        ? {
+            content: [{ type: "text", text: JSON.stringify(x.value) }],
+            structuredContent: x.value,
+          }
         : x.value,
     );
   } catch (e) {
     const x = safeError(e);
     if (isTool)
-      return result({ isError: true, content: [{ type: "text", text: JSON.stringify(x) }] });
+      return result({
+        isError: true,
+        content: [{ type: "text", text: JSON.stringify(x) }],
+      });
     return err(x.code, x.message);
   }
 }

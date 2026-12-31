@@ -1,3 +1,13 @@
+# 31 December 2026 — Modern MCP native event discovery follow-up
+
+**Production checkpoint:** PR #192 merged as `ee38b3ffc2166b6e831c23686776dbda715a27d2`; [manual company deploy](https://github.com/cryogenized-spec/ClickUp-Serviteur-MCP/actions/runs/52957758164) passed. Worker version `02118264-13e0-458f-9998-f6cca267cca3` serves 100% traffic. Existing security bindings preserved. ChatGPT tool refresh succeeded; independent Dot verification confirmed the native registrar is still absent, zero active subscriptions, and the existing incremental fallback remains active. Independent HTTP probe blocked by Cloudflare edge; not weakened or bypassed.
+
+**Candidate:** `fix/modern-mcp-attention-discovery-20261231`, core code `adb8551c381f780061da2e7cfeecea6ca418f2ba`, regression tests `f4a24f0b98ee2fe8727ea1a64e509e3d846762f3`. Working Watchlist supports modern `server/discover` event metadata; actual pinned SDK reproduced absence of events on ClickUp's modern discovery. Candidate supplements modern static negotiation and authenticated SDK response; does not publish tools/list, authorize subscriptions or change event routing. See [scope/acceptance](MODERN_NATIVE_DISCOVERY_2026-12-31.md).
+
+**Local proof:** focused Vitest 4/4 including real official SDK modern discovery and owner/non-owner contrast, standalone legacy routing and public discovery smokes pass. Full exact-head CI/CodeQL/review pending. No production changes or additional subscriptions. Next: exact-head CI and focused Codex review, then owner review of the modern discovery method and explicit manual release prior to client registration. This reproduces a real protocol defect; final hosted client fix remains unverified.
+
+---
+
 # 31 December 2026 — Native event discovery compatibility candidate (D-027)
 
 **Scope:** Existing company MCP only; static anonymous initialize/events/list (plus stateless ping/initialized acknowledgement) while tools/list, tools/call, subscribe/unsubscribe, wake context/acknowledgement and all ClickUp information remain OAuth-only. Explicit owner approval granted for static schema only. No new connector, subscriptions, historical replay, polling, mirror, credentials or webhook changes.
